@@ -160,4 +160,4 @@ jobs:
           APK="dist/Antigravity-ZR-Android-v${VER}.apk"
           gh release create "v${VER}" "$APK" \
             --title "Antigravity ZR for Android v${VER}" \
-            --notes "Automated build synced with official Google Antigravity v${VER} (Linux ARM64). Zero-Shizuku in-place OTA upgrade keeps all chats, login tokens, and installed packages intact."
+            --notes "Automated build synced with official Google Antigravity v${VER} (Linux ARM64). In-place OTA upgrade keeps all chats, login tokens, and installed packages intact."

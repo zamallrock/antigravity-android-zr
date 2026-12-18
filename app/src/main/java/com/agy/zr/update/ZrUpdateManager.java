@@ -39,7 +39,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /**
- * Zero-Shizuku GitHub Releases OTA updater backing window.electronUpdater.
+ * Native GitHub Releases OTA updater backing window.electronUpdater.
  * Downloads newer APKs in the background, verifies size/ZIP/packageName,
  * and launches Android's System PackageInstaller for in-place upgrades.
  */

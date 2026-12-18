@@ -11,7 +11,7 @@
 - **GitHub Repos:**
   - App: `zamallrock/antigravity-android-zr` (Public, GitHub Releases OTA + GitHub Actions)
   - Plugins: `zamallrock/antigravity-android-zr-plugins` (Public, `catalog.json` + 6 ZR plugins)
-- **Shizuku:** NONE (0 Shizuku dependency; OTA installs via Android System PackageInstaller + `UpdateApkProvider`)
+- **Installer Mode:** Native Android System PackageInstaller via `UpdateApkProvider` (no root or extra helper apps)
 - **Data Preservation Guarantee:** Fixed `com.agy.zr` + fixed Release Keystore + update only replaces `files/runtime/` & `files/web/`; NEVER touches `files/.gemini/` or `files/usr/`.
 - **Staged OTA Test Strategy:** Build & install a LOWER version first (e.g., `v2.41.x` or `v2.42.0-r0`), verify login + chat data, then publish `v2.42.0` to GitHub Releases and verify real in-place OTA update keeps 100% of user data.
 - **Selected 6 ZR Plugins (Stage 5):**
@@ -36,7 +36,7 @@
 - [x] Write `web/zr/bridge.js` (`window.electronUpdater`, mobile OTA banner, `zrTools`, touch submenu ergonomics, theme sync, zero-patch ConnectRPC Smart Marketplace hook)
 - [x] Verify `web/zr/bridge.js` passes `node --check`
 
-### Phase 3: Android Host App (`com.agy.zr`, Zero Shizuku) & Build Pipeline
+### Phase 3: Android Host App (`com.agy.zr`) & Build Pipeline
 - [x] Write pure Java 8 Android host (`CoreServerService`, `CoreProcessSupervisor`, `CoreEnvironment`, `CoreState`, `RuntimePaths`, `RuntimeInstaller`, `ManifestVerifier`, `NetworkDnsMonitor`, `ZrUpdateManager`, `UpdateApkProvider`, `BackupManager`, `ZrAndroidBridge`, `MainActivity`, `LocalAssetServer`, `AppHtmlInjector`, `ZrWebViewClient`, `ZrWebChromeClient`, `SplashOverlay`)
 - [x] Write `env/prepare_bootstrap.py` (exact 10-char rewrite `/data/data/com.termux/files/usr` -> `/data/data/com.agy.zr/files/usr`, 3487 files, 614 rewritten, 1213 symlinks)
 - [x] Write `build.sh` non-Gradle 9-phase pipeline + `.github/workflows/auto-release.yml` + generate permanent release keystore (`~/.keys/antigravity-zr.keystore`, backup in `.local-secrets/antigravity-zr.keystore`, cert SHA-256 `74687e256c087576ab8b5b8961d54e9c8deeb4a66c7f4d857a5c0a5bd446610a`)
@@ -48,9 +48,10 @@
 - [x] Rebuild `Antigravity-ZR-Android-v2.42.0.apk` (`versionCode=2420000`, SHA-256 `f3cab6db462e5e08093790a9d514c07e266d767cb047538ed884c33c6de1c43b`) with the verified UI fix and same release keystore
 
 ### Phase 5: GitHub Repo, Actions Auto-Release & Live OTA Upgrade Test
-- [ ] Authenticate `gh` as `zamallrock` & create `zamallrock/antigravity-android-zr`
-- [ ] Configure GitHub Secrets (`ZR_KEYSTORE_B64`, `ZR_KEY_ALIAS`, `ZR_KEY_PASS`) + push source & `.github/workflows/auto-release.yml`
-- [ ] Publish `v2.42.0` GitHub Release & test real OTA update on device (`v2.41.1` -> `v2.42.0`, confirm 0 data loss)
+- [x] Authenticated `gh` as `zamallrock` & created public repo `https://github.com/zamallrock/antigravity-android-zr`
+- [x] Configured permanent keystore Secrets (`ZR_KEYSTORE_B64`, `ZR_KEY_ALIAS`, `ZR_KEY_PASS`) + pushed source & `.github/workflows/auto-release.yml`
+- [x] Published GitHub Release `v2.42.0` (`Antigravity-ZR-Android-v2.42.0.apk`, 152,171,658 bytes, state: `uploaded`)
+- [ ] User verifies live OTA auto-update (`v2.41.1` -> `v2.42.0`) on phone and confirms login/chats persist intact
 
 ### Phase 6: 6 ZR Plugins (`zamallrock/antigravity-android-zr-plugins`)
 - [ ] Create `zamallrock/antigravity-android-zr-plugins` + `catalog.json` OTA schema

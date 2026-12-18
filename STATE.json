@@ -4,7 +4,7 @@
   "loopback_port": 45167,
   "github_app_repo": "zamallrock/antigravity-android-zr",
   "github_plugins_repo": "zamallrock/antigravity-android-zr-plugins",
-  "shizuku": false,
+  "standalone_stock_android": true,
   "keystore_path": "/data/user/0/com.agy/files/.keys/antigravity-zr.keystore",
   "keystore_backup_gitignored": "/storage/emulated/0/Agent Ai/agy/craft/antigravity-android-zr/.local-secrets/antigravity-zr.keystore",
   "keystore_cert_sha256": "74687e256c087576ab8b5b8961d54e9c8deeb4a66c7f4d857a5c0a5bd446610a",
@@ -26,10 +26,9 @@
   },
   "completed_phases": [1, 2, 3, 4],
   "next_phase": 5,
+  "github_release_v2420_live": "https://github.com/zamallrock/antigravity-android-zr/releases/tag/v2.42.0",
   "next_actions": [
-    "User installs /storage/emulated/0/Download/Antigravity-ZR-Android-v2.41.1.apk, boots, logs in, and creates test chat",
-    "Authenticate gh as zamallrock, create zamallrock/antigravity-android-zr, push source + secrets (ZR_KEYSTORE_B64, ZR_KEY_ALIAS, ZR_KEY_PASS), and publish v2.42.0 GitHub Release",
-    "Verify live OTA update from v2.41.1 -> v2.42.0 without Shizuku and confirm chats/login/settings persist",
+    "User tests live OTA auto-update inside Antigravity ZR v2.41.1 -> v2.42.0 and confirms login/chat persistence",
     "Build and verify the 6 selected ZR plugins (zr-github, zr-remotion, zr-video-studio, zr-peakcut, zr-craft-anything, zr-office-studio) into zamallrock/antigravity-android-zr-plugins"
   ]
 }

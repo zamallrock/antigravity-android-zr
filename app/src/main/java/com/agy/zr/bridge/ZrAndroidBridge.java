@@ -192,34 +192,54 @@ public final class ZrAndroidBridge {
         if (archiveUrl == null || !archiveUrl.startsWith("https://")) {
             return "{\"success\":false,\"message\":\"invalid archive URL\"}";
         }
+        File tempZip = null;
+        File stageDir = null;
         try {
             File pluginsRoot = new File(new File(paths.geminiDir(), "config"), "plugins");
+            pluginsRoot.mkdirs();
             File targetDir = new File(pluginsRoot, pluginName);
-            RuntimeInstaller.deleteRecursive(targetDir);
-            targetDir.mkdirs();
-            String canonRoot = targetDir.getCanonicalPath() + File.separator;
+            File stageBase = new File(paths.cacheDir(), "plugin_stage");
+            stageBase.mkdirs();
+            tempZip = new File(stageBase, pluginName + "-" + System.currentTimeMillis() + ".zip");
 
+            // Download full ZIP to cache first so partial network failures never touch plugins/.
             HttpURLConnection conn = (HttpURLConnection) new URL(archiveUrl).openConnection();
+            conn.setInstanceFollowRedirects(true);
             conn.setConnectTimeout(15_000);
             conn.setReadTimeout(60_000);
             conn.setRequestProperty("User-Agent", "Antigravity-ZR/" + BuildConfig.VERSION_NAME);
             int code = conn.getResponseCode();
             if (code != 200) {
+                conn.disconnect();
                 throw new IllegalStateException("Plugin download HTTP " + code);
             }
+            byte[] buf = new byte[65536];
             try (InputStream in = new BufferedInputStream(conn.getInputStream(), 65536);
-                 ZipInputStream zis = new ZipInputStream(in)) {
+                 BufferedOutputStream zipOut = new BufferedOutputStream(new FileOutputStream(tempZip), 65536)) {
+                int n;
+                while ((n = in.read(buf)) != -1) zipOut.write(buf, 0, n);
+                zipOut.flush();
+            } finally {
+                conn.disconnect();
+            }
+
+            // Extract completely into a hidden sibling staging dir, then rename atomically so
+            // language_server never observes plugin.json/mcp_config.json before bin/ is ready.
+            stageDir = new File(pluginsRoot, ".zr-stage-" + pluginName);
+            RuntimeInstaller.deleteRecursive(stageDir);
+            stageDir.mkdirs();
+            String canonRoot = stageDir.getCanonicalPath() + File.separator;
+
+            try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new java.io.FileInputStream(tempZip), 65536))) {
                 ZipEntry e;
-                byte[] buf = new byte[65536];
                 while ((e = zis.getNextEntry()) != null) {
                     String name = e.getName().replaceFirst("^/+", "");
                     if (name.isEmpty() || name.contains("..")) continue;
-                    // Strip single leading folder matching pluginName if archive was zipped with wrapper dir
                     if (name.startsWith(pluginName + "/")) {
                         name = name.substring(pluginName.length() + 1);
                     }
                     if (name.isEmpty()) continue;
-                    File out = new File(targetDir, name);
+                    File out = new File(stageDir, name);
                     if (!out.getCanonicalPath().startsWith(canonRoot)) continue;
                     if (e.isDirectory()) {
                         out.mkdirs();
@@ -229,6 +249,7 @@ public final class ZrAndroidBridge {
                         try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out), 65536)) {
                             int n;
                             while ((n = zis.read(buf)) != -1) bos.write(buf, 0, n);
+                            bos.flush();
                         }
                         if (name.startsWith("bin/") || name.contains("/bin/") || name.endsWith(".sh")) {
                             try {
@@ -239,9 +260,14 @@ public final class ZrAndroidBridge {
                         }
                     }
                 }
-            } finally {
-                conn.disconnect();
             }
+
+            RuntimeInstaller.deleteRecursive(targetDir);
+            if (!stageDir.renameTo(targetDir)) {
+                throw new IllegalStateException("Failed to activate staged plugin " + pluginName);
+            }
+            stageDir = null;
+
             JSONObject ok = new JSONObject();
             ok.put("success", true);
             ok.put("message", "Installed " + pluginName);
@@ -250,6 +276,9 @@ public final class ZrAndroidBridge {
         } catch (Throwable t) {
             Log.e(TAG, "Plugin install failed: " + t.getMessage(), t);
             return "{\"success\":false,\"message\":" + JSONObject.quote(String.valueOf(t.getMessage())) + "}";
+        } finally {
+            if (tempZip != null && tempZip.exists()) tempZip.delete();
+            if (stageDir != null && stageDir.exists()) RuntimeInstaller.deleteRecursive(stageDir);
         }
     }
 

@@ -23,6 +23,35 @@
     return updaterState;
   }
 
+  window.__zrUpdater = {
+    getState: function () {
+      return readNativeState();
+    },
+    check: function (manual) {
+      try {
+        if (window.Android && typeof window.Android.checkForAppUpdates === 'function') {
+          window.Android.checkForAppUpdates(manual !== false);
+        }
+      } catch (_) {}
+    },
+    apply: function () {
+      try {
+        if (window.Android && typeof window.Android.applyAppUpdate === 'function') {
+          window.Android.applyAppUpdate();
+        }
+      } catch (_) {}
+    },
+    getInstalledVersion: function () {
+      try {
+        if (window.Android && typeof window.Android.getAppVersion === 'function') {
+          var v = window.Android.getAppVersion();
+          if (v) return String(v);
+        }
+      } catch (_) {}
+      return (window.__APP_CONFIG__ && window.__APP_CONFIG__.zrAppVersion) || '';
+    },
+  };
+
   function isDesktopUpdateButtonVisible() {
     var btn = document.querySelector('[data-testid="app-update-button"]');
     if (!btn || btn.offsetWidth <= 0 || btn.offsetHeight <= 0) return false;
@@ -126,6 +155,9 @@
         } catch (_) {}
       }
       renderUpdateBanner();
+      try {
+        window.dispatchEvent(new CustomEvent('zr:updater-state', { detail: parsed }));
+      } catch (_) {}
     } catch (_) {}
   };
 
@@ -276,6 +308,17 @@
     return list.find(function (x) { return x.id === id; }) || null;
   }
 
+  async function findZrDetail(id) {
+    if (!id) return null;
+    var cat = await loadZrCatalog();
+    if (cat && cat.details && cat.details[id]) {
+      return cat.details[id];
+    }
+    var list = (cat && cat.search && cat.search.customizations) || [];
+    var hit = list.find(function (x) { return x.id === id; });
+    return hit ? { customization: hit } : null;
+  }
+
   async function runZrInstall(id) {
     var hit = await findZrCustomization(id);
     if (!hit || !window.Android || typeof window.Android.installMarketplacePlugin !== 'function') {
@@ -283,19 +326,44 @@
     }
     var pname = String(id).split('/').pop();
     var archiveUrl = (hit.source && hit.source.archive && hit.source.archive.url) || '';
-    var rawOut = window.Android.installMarketplacePlugin(pname, archiveUrl);
+    var mp = hit.marketplace || 'antigravity-android-zr';
+    var ver = hit.version || '';
+    var rawOut = window.Android.installMarketplacePlugin(pname, archiveUrl, String(id), mp, ver);
+    var parsed;
     try {
-      return JSON.parse(rawOut);
+      parsed = JSON.parse(rawOut);
     } catch (_) {
-      return { success: false, message: 'Invalid installer response' };
+      parsed = { success: false, message: 'Invalid installer response' };
     }
+    if (parsed && parsed.success) {
+      // Allow language_server fsnotify watcher to reload config.json + plugin dir so installedFrom is live immediately.
+      await new Promise(function (resolve) { setTimeout(resolve, 450); });
+    }
+    return parsed;
+  }
+
+  var lastActivityPingMs = 0;
+  function pingNativeActivity() {
+    var now = Date.now();
+    if (now - lastActivityPingMs < 4000) return;
+    lastActivityPingMs = now;
+    try {
+      if (window.Android && typeof window.Android.reportAgentActivity === 'function') {
+        window.Android.reportAgentActivity();
+      }
+    } catch (_) {}
   }
 
   // Intercept ConnectRPC over /connect-websocket (primary transport in Antigravity Web UI).
   var OrigWebSocket = window.WebSocket;
   if (typeof OrigWebSocket === 'function') {
+    var trackedSockets = new Set();
     var ZrWebSocket = function (url, protocols) {
       var ws = protocols !== undefined ? new OrigWebSocket(url, protocols) : new OrigWebSocket(url);
+      trackedSockets.add(ws);
+      ws.addEventListener('close', function () {
+        trackedSockets.delete(ws);
+      });
       var urlStr = String(url || '');
       if (urlStr.indexOf('/connect-websocket') < 0) {
         return ws;
@@ -367,6 +435,7 @@
       });
 
       ws.send = function (data) {
+        pingNativeActivity();
         if (typeof data === 'string') {
           try {
             var frame = JSON.parse(data);
@@ -393,9 +462,9 @@
               }
 
               if (proc.endsWith('/GetMarketplaceCustomization') && pl.id && String(pl.id).indexOf('antigravity-android-zr/') === 0) {
-                findZrCustomization(String(pl.id)).then(function (hit) {
-                  if (hit) {
-                    emitSynthetic({ streamId: frame.streamId, type: 'data', payload: { customization: hit } });
+                findZrDetail(String(pl.id)).then(function (det) {
+                  if (det) {
+                    emitSynthetic({ streamId: frame.streamId, type: 'data', payload: det });
                     emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
                   } else {
                     emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 5, error: 'Plugin not found' });
@@ -440,6 +509,17 @@
     ZrWebSocket.CLOSING = OrigWebSocket.CLOSING;
     ZrWebSocket.CLOSED = OrigWebSocket.CLOSED;
     window.WebSocket = ZrWebSocket;
+    window.addEventListener('agy:host-resume', function () {
+      pingNativeActivity();
+      trackedSockets.forEach(function (sock) {
+        if (sock && sock.readyState !== OrigWebSocket.OPEN && sock.readyState !== OrigWebSocket.CONNECTING) {
+          trackedSockets.delete(sock);
+          try {
+            sock.dispatchEvent(new CloseEvent('close', { code: 1006, reason: 'Android resume reconnect', wasClean: false }));
+          } catch (_) {}
+        }
+      });
+    });
   }
 
   // Intercept HTTP ConnectRPC JSON Marketplace calls (fallback when WebSocket is disabled).
@@ -480,9 +560,9 @@
         try {
           var detReq = JSON.parse(init.body);
           var detId = detReq && detReq.id ? String(detReq.id) : '';
-          var detHit = await findZrCustomization(detId);
-          if (detHit) {
-            return new Response(JSON.stringify({ customization: detHit }), {
+          var detObj = await findZrDetail(detId);
+          if (detObj) {
+            return new Response(JSON.stringify(detObj), {
               status: 200,
               headers: { 'Content-Type': 'application/json' },
             });

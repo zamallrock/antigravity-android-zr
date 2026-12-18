@@ -2,6 +2,11 @@ package com.agy.zr.bridge;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -14,9 +19,11 @@ import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 
 import com.agy.zr.BuildConfig;
+import com.agy.zr.R;
 import com.agy.zr.backup.BackupManager;
 import com.agy.zr.core.CoreServerService;
 import com.agy.zr.core.CoreState;
+import com.agy.zr.core.PowerPrefs;
 import com.agy.zr.runtime.RuntimeInstaller;
 import com.agy.zr.runtime.RuntimePaths;
 import com.agy.zr.ui.MainActivity;
@@ -28,12 +35,16 @@ import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -43,12 +54,17 @@ public final class ZrAndroidBridge {
     private static final String TAG = "ZrAndroidBridge";
     private static final String PREFS = "zr_prefs";
 
+    private static final String[] KNOWN_ZR_PLUGINS = {
+            "github", "agy-remotion", "agy-video-studio", "peakcut", "craft-anything", "agy-office-studio"
+    };
+
     private final MainActivity activity;
     private final String nativeBindingName = "__zrNative_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     private final String authToken = UUID.randomUUID().toString();
     private final RuntimePaths paths;
     private volatile String cachedCatalogJson = null;
     private volatile long cachedCatalogAtMs = 0L;
+    private volatile boolean provenanceBackfilled = false;
 
     public ZrAndroidBridge(MainActivity activity) {
         this.activity = activity;
@@ -162,19 +178,112 @@ public final class ZrAndroidBridge {
     }
 
     @JavascriptInterface
+    public String getAppLanguage() {
+        SharedPreferences sp = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        return normalizeLanguageMode(sp.getString("language_mode", "auto"));
+    }
+
+    @JavascriptInterface
+    public String getResolvedAppLanguage() {
+        String mode = getAppLanguage();
+        if (!"auto".equals(mode)) return mode;
+        Locale loc = Locale.getDefault();
+        String lang = loc.getLanguage() != null ? loc.getLanguage().toLowerCase(Locale.US) : "en";
+        String country = loc.getCountry() != null ? loc.getCountry().toUpperCase(Locale.US) : "";
+        String script = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && loc.getScript() != null
+                ? loc.getScript().toLowerCase(Locale.US) : "";
+        if ("in".equals(lang) || "id".equals(lang)) return "id";
+        if ("es".equals(lang)) return "es";
+        if ("ru".equals(lang)) return "ru";
+        if ("ar".equals(lang)) return "ar";
+        if ("zh".equals(lang)) {
+            if ("hant".equals(script) || "TW".equals(country) || "HK".equals(country) || "MO".equals(country)) {
+                return "zh-tw";
+            }
+            return "zh-cn";
+        }
+        return "en";
+    }
+
+    public String getOfficialLocaleCode() {
+        String resolved = getResolvedAppLanguage();
+        if ("zh-cn".equals(resolved)) return "zh-CN";
+        if ("zh-tw".equals(resolved)) return "zh-TW";
+        if ("ar".equals(resolved)) return "en";
+        return resolved;
+    }
+
+    @JavascriptInterface
+    public void setAppLanguage(String token, String mode) {
+        if (!isAuthorized(token)) return;
+        String clean = normalizeLanguageMode(mode);
+        activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+                .edit().putString("language_mode", clean).apply();
+    }
+
+    private static String normalizeLanguageMode(String raw) {
+        if (raw == null) return "auto";
+        String m = raw.trim().toLowerCase(Locale.US).replace('_', '-');
+        if ("auto".equals(m) || "en".equals(m) || "id".equals(m) || "es".equals(m)
+                || "ru".equals(m) || "ar".equals(m) || "zh-cn".equals(m) || "zh-tw".equals(m)) {
+            return m;
+        }
+        if ("in".equals(m)) return "id";
+        if (m.startsWith("zh")) {
+            return (m.contains("hant") || m.contains("tw") || m.contains("hk")) ? "zh-tw" : "zh-cn";
+        }
+        return "auto";
+    }
+
+    @JavascriptInterface
+    public String getBackupStateJson() {
+        return new BackupManager(activity).getStateJson();
+    }
+
+    @JavascriptInterface
+    public void refreshBackupStats(String token, boolean force) {
+        if (!isAuthorized(token)) return;
+        new BackupManager(activity).refreshStatsAsync(force, activity::pushBackupStateToWeb);
+    }
+
+    @JavascriptInterface
+    public void setBackupOptions(String token, boolean conv, boolean skills, boolean proj) {
+        if (!isAuthorized(token)) return;
+        BackupManager bm = new BackupManager(activity);
+        bm.setOptions(conv, skills, proj);
+        activity.pushBackupStateToWeb(bm.getStateJson());
+    }
+
+    @JavascriptInterface
     public String exportBackup(String token) {
         if (!isAuthorized(token)) return "{\"ok\":false,\"error\":\"unauthorized\"}";
-        try {
-            File out = new BackupManager(activity).exportBackupToDownloads();
-            activity.runOnUiThread(() -> Toast.makeText(
-                    activity, "Backup saved: " + out.getName(), Toast.LENGTH_LONG).show());
-            JSONObject obj = new JSONObject();
-            obj.put("ok", true);
-            obj.put("path", out.getAbsolutePath());
-            return obj.toString();
-        } catch (Throwable t) {
-            return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(t.getMessage())) + "}";
-        }
+        BackupManager bm = new BackupManager(activity);
+        boolean[] opts = bm.getSavedOptions();
+        return exportBackup(token, opts[0], opts[1], opts[2]);
+    }
+
+    @JavascriptInterface
+    public String exportBackup(String token, boolean conv, boolean skills, boolean proj) {
+        if (!isAuthorized(token)) return "{\"ok\":false,\"error\":\"unauthorized\"}";
+        BackupManager bm = new BackupManager(activity);
+        bm.exportBackupAsync(conv, skills, proj, stateJson -> {
+            activity.pushBackupStateToWeb(stateJson);
+            try {
+                JSONObject o = new JSONObject(stateJson);
+                if ("done".equals(o.optString("phase")) && !o.optString("lastPath").isEmpty()) {
+                    String name = new File(o.optString("lastPath")).getName();
+                    activity.runOnUiThread(() -> Toast.makeText(
+                            activity, "Backup saved: " + name, Toast.LENGTH_LONG).show());
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+        return "{\"ok\":true,\"started\":true}";
+    }
+
+    @JavascriptInterface
+    public void restoreBackup(String token) {
+        requestRestoreBackup(token);
     }
 
     @JavascriptInterface
@@ -184,12 +293,97 @@ public final class ZrAndroidBridge {
     }
 
     @JavascriptInterface
-    public String installMarketplacePlugin(String token, String pluginName, String archiveUrl) {
+    public String getPowerSettingsJson() {
+        return PowerPrefs.toJson(activity);
+    }
+
+    @JavascriptInterface
+    public String setPowerSettings(String token, boolean keepAwakeAlways, boolean stopOnSwipe, int idleTimeoutMinutes) {
+        if (!isAuthorized(token)) return getPowerSettingsJson();
+        PowerPrefs.State state = PowerPrefs.save(activity, keepAwakeAlways, stopOnSwipe, idleTimeoutMinutes);
+        CoreServerService.syncPowerSettings(activity);
+        return state.toJsonString();
+    }
+
+    @JavascriptInterface
+    public void reportAgentActivity(String token) {
+        if (!isAuthorized(token)) return;
+        CoreServerService.notifyAgentActivity();
+    }
+
+    @JavascriptInterface
+    public void stopCoreAndExit(String token) {
+        if (!isAuthorized(token)) return;
+        CoreServerService.stopAndExit(activity);
+    }
+
+    @JavascriptInterface
+    public boolean notificationsEnabled() {
+        NotificationManager nm = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return false;
+        if (Build.VERSION.SDK_INT >= 33
+                && activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        return Build.VERSION.SDK_INT < 24 || nm.areNotificationsEnabled();
+    }
+
+    @JavascriptInterface
+    public boolean postNotification(String token, String title, String body, String tag) {
+        if (!isAuthorized(token)) return false;
+        try {
+            NotificationManager nm = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            String chId = "zr_agent_alerts";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(
+                        chId, "Antigravity ZR Alerts", NotificationManager.IMPORTANCE_DEFAULT);
+                nm.createNotificationChannel(ch);
+            }
+            int piFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? (PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
+                    : PendingIntent.FLAG_UPDATE_CURRENT;
+            Intent launch = new Intent(activity, MainActivity.class);
+            launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pi = PendingIntent.getActivity(activity, 99, launch, piFlags);
+            Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(activity, chId)
+                    : new Notification.Builder(activity);
+            Notification n = b.setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(title != null && !title.isEmpty() ? title : BuildConfig.APP_NAME)
+                    .setContentText(body != null ? body : "")
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build();
+            int notifId = tag != null && !tag.isEmpty() ? (2000 + Math.abs(tag.hashCode() % 1000)) : (int) (System.currentTimeMillis() & 0xFFFF);
+            nm.notify(tag, notifId, n);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "postNotification failed: " + t.getMessage());
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public void cancelNotification(String token, String tag) {
+        if (!isAuthorized(token)) return;
+        try {
+            NotificationManager nm = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && tag != null && !tag.isEmpty()) {
+                nm.cancel(tag, 2000 + Math.abs(tag.hashCode() % 1000));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @JavascriptInterface
+    public String installMarketplacePlugin(String token, String pluginName, String archiveUrl,
+                                           String customizationId, String marketplace, String version) {
         if (!isAuthorized(token)) return "{\"success\":false,\"message\":\"unauthorized\"}";
         if (pluginName == null || !pluginName.matches("[a-zA-Z0-9._-]+")) {
             return "{\"success\":false,\"message\":\"invalid plugin name\"}";
         }
-        if (archiveUrl == null || !archiveUrl.startsWith("https://")) {
+        if (archiveUrl == null || (!archiveUrl.startsWith("https://") && !archiveUrl.startsWith("file:///storage/emulated/0/"))) {
             return "{\"success\":false,\"message\":\"invalid archive URL\"}";
         }
         File tempZip = null;
@@ -202,25 +396,38 @@ public final class ZrAndroidBridge {
             stageBase.mkdirs();
             tempZip = new File(stageBase, pluginName + "-" + System.currentTimeMillis() + ".zip");
 
-            // Download full ZIP to cache first so partial network failures never touch plugins/.
-            HttpURLConnection conn = (HttpURLConnection) new URL(archiveUrl).openConnection();
-            conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(15_000);
-            conn.setReadTimeout(60_000);
-            conn.setRequestProperty("User-Agent", "Antigravity-ZR/" + BuildConfig.VERSION_NAME);
-            int code = conn.getResponseCode();
-            if (code != 200) {
-                conn.disconnect();
-                throw new IllegalStateException("Plugin download HTTP " + code);
-            }
             byte[] buf = new byte[65536];
-            try (InputStream in = new BufferedInputStream(conn.getInputStream(), 65536);
-                 BufferedOutputStream zipOut = new BufferedOutputStream(new FileOutputStream(tempZip), 65536)) {
-                int n;
-                while ((n = in.read(buf)) != -1) zipOut.write(buf, 0, n);
-                zipOut.flush();
-            } finally {
-                conn.disconnect();
+            if (archiveUrl.startsWith("file://")) {
+                File srcZip = new File(Uri.parse(archiveUrl).getPath());
+                if (!srcZip.isFile()) {
+                    throw new IllegalStateException("Local plugin archive not found: " + srcZip.getAbsolutePath());
+                }
+                try (InputStream in = new BufferedInputStream(new FileInputStream(srcZip), 65536);
+                     BufferedOutputStream zipOut = new BufferedOutputStream(new FileOutputStream(tempZip), 65536)) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) zipOut.write(buf, 0, n);
+                    zipOut.flush();
+                }
+            } else {
+                // Download full ZIP to cache first so partial network failures never touch plugins/.
+                HttpURLConnection conn = (HttpURLConnection) new URL(archiveUrl).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(15_000);
+                conn.setReadTimeout(60_000);
+                conn.setRequestProperty("User-Agent", "Antigravity-ZR/" + BuildConfig.VERSION_NAME);
+                int code = conn.getResponseCode();
+                if (code != 200) {
+                    conn.disconnect();
+                    throw new IllegalStateException("Plugin download HTTP " + code);
+                }
+                try (InputStream in = new BufferedInputStream(conn.getInputStream(), 65536);
+                     BufferedOutputStream zipOut = new BufferedOutputStream(new FileOutputStream(tempZip), 65536)) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) zipOut.write(buf, 0, n);
+                    zipOut.flush();
+                } finally {
+                    conn.disconnect();
+                }
             }
 
             // Extract completely into a hidden sibling staging dir, then rename atomically so
@@ -230,7 +437,7 @@ public final class ZrAndroidBridge {
             stageDir.mkdirs();
             String canonRoot = stageDir.getCanonicalPath() + File.separator;
 
-            try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new java.io.FileInputStream(tempZip), 65536))) {
+            try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(tempZip), 65536))) {
                 ZipEntry e;
                 while ((e = zis.getNextEntry()) != null) {
                     String name = e.getName().replaceFirst("^/+", "");
@@ -268,6 +475,10 @@ public final class ZrAndroidBridge {
             }
             stageDir = null;
 
+            runPluginInstallScript(targetDir);
+            String resolvedVersion = resolvePluginVersion(targetDir, version);
+            recordInstalledPluginProvenance(pluginName, customizationId, marketplace, resolvedVersion);
+
             JSONObject ok = new JSONObject();
             ok.put("success", true);
             ok.put("message", "Installed " + pluginName);
@@ -282,9 +493,158 @@ public final class ZrAndroidBridge {
         }
     }
 
+    private void runPluginInstallScript(File targetDir) {
+        File script = new File(targetDir, "install-plugin.sh");
+        if (!script.isFile()) return;
+        try {
+            ProcessBuilder pb = new ProcessBuilder("/system/bin/sh", script.getAbsolutePath());
+            pb.directory(targetDir);
+            pb.redirectErrorStream(true);
+            Map<String, String> env = pb.environment();
+            String home = paths.filesDir().getAbsolutePath();
+            String prefix = paths.usrDir().getAbsolutePath();
+            env.put("HOME", home);
+            env.put("PREFIX", prefix);
+            env.put("PATH", prefix + "/bin:/system/bin");
+            Process proc = pb.start();
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (!proc.waitFor(15L, TimeUnit.SECONDS)) {
+                        proc.destroy();
+                    }
+                } else {
+                    proc.waitFor();
+                }
+            } finally {
+                try { proc.getInputStream().close(); } catch (Throwable ignored) {}
+                try { proc.getOutputStream().close(); } catch (Throwable ignored) {}
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "install-plugin.sh skipped for " + targetDir.getName() + ": " + t.getMessage());
+        }
+    }
+
+    private String resolvePluginVersion(File targetDir, String fallbackVersion) {
+        if (fallbackVersion != null && !fallbackVersion.trim().isEmpty()) {
+            return fallbackVersion.trim();
+        }
+        File pj = new File(targetDir, "plugin.json");
+        if (pj.isFile()) {
+            try {
+                JSONObject obj = new JSONObject(readFileUtf8(pj));
+                String v = obj.optString("version", "").trim();
+                if (!v.isEmpty()) return v;
+            } catch (Throwable ignored) {
+            }
+        }
+        return "1.0.0-zr";
+    }
+
+    private synchronized void recordInstalledPluginProvenance(
+            String pluginName, String customizationId, String marketplace, String version) {
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            configDir.mkdirs();
+            File configFile = new File(configDir, "config.json");
+            JSONObject root = new JSONObject();
+            if (configFile.isFile() && configFile.length() > 0L) {
+                try {
+                    String existing = readFileUtf8(configFile).trim();
+                    if (existing.startsWith("{")) {
+                        root = new JSONObject(existing);
+                    }
+                } catch (Throwable ignored) {
+                    root = new JSONObject();
+                }
+            }
+            JSONObject pluginsObj = root.optJSONObject("plugins");
+            if (pluginsObj == null) {
+                pluginsObj = new JSONObject();
+                root.put("plugins", pluginsObj);
+            }
+            JSONObject entry = pluginsObj.optJSONObject(pluginName);
+            if (entry == null) {
+                entry = new JSONObject();
+            }
+            entry.put("enabled", true);
+            JSONObject from = new JSONObject();
+            from.put("id", (customizationId != null && !customizationId.isEmpty())
+                    ? customizationId : ("antigravity-android-zr/plugin/" + pluginName));
+            from.put("marketplace", (marketplace != null && !marketplace.isEmpty())
+                    ? marketplace : "antigravity-android-zr");
+            if (version != null && !version.isEmpty()) {
+                from.put("version", version);
+            }
+            entry.put("installedFrom", from);
+            pluginsObj.put(pluginName, entry);
+
+            byte[] outBytes = (root.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
+            File tmp = new File(configDir, ".config.json.tmp");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(outBytes);
+                fos.getFD().sync();
+            }
+            if (!tmp.renameTo(configFile)) {
+                try (FileOutputStream fos = new FileOutputStream(configFile)) {
+                    fos.write(outBytes);
+                }
+                tmp.delete();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "recordInstalledPluginProvenance failed: " + t.getMessage());
+        }
+    }
+
+    private void backfillExistingZrPlugins() {
+        if (provenanceBackfilled) return;
+        provenanceBackfilled = true;
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            File pluginsDir = new File(configDir, "plugins");
+            if (!pluginsDir.isDirectory()) return;
+            File configFile = new File(configDir, "config.json");
+            JSONObject existingPlugins = null;
+            if (configFile.isFile() && configFile.length() > 0L) {
+                try {
+                    JSONObject root = new JSONObject(readFileUtf8(configFile));
+                    existingPlugins = root.optJSONObject("plugins");
+                } catch (Throwable ignored) {
+                }
+            }
+            for (String name : KNOWN_ZR_PLUGINS) {
+                File pDir = new File(pluginsDir, name);
+                File pj = new File(pDir, "plugin.json");
+                if (!pj.isFile()) continue;
+                String existingId = "";
+                if (existingPlugins != null) {
+                    JSONObject entry = existingPlugins.optJSONObject(name);
+                    JSONObject from = entry != null ? entry.optJSONObject("installedFrom") : null;
+                    existingId = from != null ? from.optString("id", "") : "";
+                }
+                if (!existingId.startsWith("antigravity-android-zr/")) {
+                    String ver = resolvePluginVersion(pDir, "");
+                    recordInstalledPluginProvenance(name, "antigravity-android-zr/plugin/" + name, "antigravity-android-zr", ver);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "backfillExistingZrPlugins skipped: " + t.getMessage());
+        }
+    }
+
+    private static String readFileUtf8(File f) throws Exception {
+        try (InputStream in = new BufferedInputStream(new FileInputStream(f));
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
     @JavascriptInterface
     public String fetchPluginsCatalogJson(String token) {
         if (!isAuthorized(token)) return "";
+        backfillExistingZrPlugins();
         long now = System.currentTimeMillis();
         String cached = cachedCatalogJson;
         if (cached != null && !cached.isEmpty() && (now - cachedCatalogAtMs) < 300_000L) {

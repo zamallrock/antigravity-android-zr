@@ -8,6 +8,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -31,13 +32,19 @@ public final class SplashOverlay extends LinearLayout {
         setClickable(true);
         setFocusable(true);
 
-        TextView mark = new TextView(context);
-        mark.setText("ZR");
-        mark.setTextColor(Color.parseColor("#38BDF8"));
-        mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
-        mark.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        mark.setGravity(Gravity.CENTER);
-        addView(mark);
+        ImageView mark = new ImageView(context);
+        mark.setImageResource(com.agy.zr.R.drawable.zr_splash_logo);
+        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        mark.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(18));
+            }
+        });
+        mark.setClipToOutline(true);
+        LayoutParams markLp = new LayoutParams(dp(84), dp(84));
+        markLp.gravity = Gravity.CENTER_HORIZONTAL;
+        addView(mark, markLp);
 
         TextView title = new TextView(context);
         title.setText(BuildConfig.APP_NAME);

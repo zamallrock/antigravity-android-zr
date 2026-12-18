@@ -3,6 +3,7 @@ package com.agy.zr.ui;
 import android.webkit.WebResourceResponse;
 
 import com.agy.zr.bridge.ZrAndroidBridge;
+import com.agy.zr.core.CoreServerService;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -38,6 +39,9 @@ public final class LocalAssetServer {
                 || path.startsWith("/google.") || path.startsWith("/auth/")
                 || path.startsWith("/_") || path.contains("Service/")
                 || path.contains("connect-websocket")) {
+            if (path.startsWith("/exa.") || path.startsWith("/jetski.") || path.contains("connect-websocket")) {
+                CoreServerService.notifyAgentActivity();
+            }
             return null;
         }
 

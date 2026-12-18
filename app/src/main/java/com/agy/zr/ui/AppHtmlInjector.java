@@ -21,6 +21,9 @@ public final class AppHtmlInjector {
             appConfig.put("releaseChannel", "stable");
             appConfig.put("devMode", false);
             appConfig.put("zrAppVersion", bridge.getAppVersion());
+            appConfig.put("appLanguage", bridge.getAppLanguage());
+            appConfig.put("resolvedLanguage", bridge.getResolvedAppLanguage());
+            appConfig.put("locale", bridge.getOfficialLocaleCode());
             appConfig.put("enginePort", CoreState.port());
             appConfig.put("githubRepo", BuildConfig.GITHUB_REPO);
             appConfig.put("pluginsCatalogUrl", BuildConfig.PLUGINS_CATALOG_URL);
@@ -46,16 +49,32 @@ public final class AppHtmlInjector {
             sb.append("openUrl:function(u){return _nb.openUrl(_bt,String(u||''));},");
             sb.append("openAppSettings:function(){return _nb.openAppSettings(_bt);},");
             sb.append("relaunchApp:function(){return _nb.relaunchApp(_bt);},");
+            sb.append("getAppLanguage:function(){return _nb.getAppLanguage();},");
+            sb.append("getResolvedAppLanguage:function(){return _nb.getResolvedAppLanguage();},");
+            sb.append("setAppLanguage:function(m){return _nb.setAppLanguage(_bt,String(m||'auto'));},");
             sb.append("getMicAccessStatus:function(){return _nb.getMicAccessStatus();},");
             sb.append("requestMicAccess:function(id){return _nb.requestMicAccess(_bt,String(id||''));},");
-            sb.append("exportBackup:function(){return _nb.exportBackup(_bt);},");
+            sb.append("getBackupStateJson:function(){return _nb.getBackupStateJson();},");
+            sb.append("refreshBackupStats:function(f){return _nb.refreshBackupStats(_bt,!!f);},");
+            sb.append("setBackupOptions:function(c,s,p){return _nb.setBackupOptions(_bt,!!c,!!s,!!p);},");
+            sb.append("exportBackup:function(c,s,p){return arguments.length>=3?_nb.exportBackup(_bt,!!c,!!s,!!p):_nb.exportBackup(_bt);},");
+            sb.append("restoreBackup:function(){return _nb.restoreBackup(_bt);},");
             sb.append("requestRestoreBackup:function(){return _nb.requestRestoreBackup(_bt);},");
-            sb.append("installMarketplacePlugin:function(n,u){return _nb.installMarketplacePlugin(_bt,String(n||''),String(u||''));},");
+            sb.append("getPowerSettingsJson:function(){return _nb.getPowerSettingsJson();},");
+            sb.append("setPowerSettings:function(a,s,m){return _nb.setPowerSettings(_bt,!!a,!!s,Number(m)||0);},");
+            sb.append("reportAgentActivity:function(){return _nb.reportAgentActivity(_bt);},");
+            sb.append("stopCoreAndExit:function(){return _nb.stopCoreAndExit(_bt);},");
+            sb.append("notificationsEnabled:function(){return _nb.notificationsEnabled();},");
+            sb.append("postNotification:function(t,b,g){return _nb.postNotification(_bt,String(t||''),String(b||''),String(g||''));},");
+            sb.append("cancelNotification:function(g){return _nb.cancelNotification(_bt,String(g||''));},");
+            sb.append("installMarketplacePlugin:function(n,u,id,mp,v){return _nb.installMarketplacePlugin(_bt,String(n||''),String(u||''),String(id||''),String(mp||''),String(v||''));},");
             sb.append("fetchPluginsCatalogJson:function(){return _nb.fetchPluginsCatalogJson(_bt);},");
             sb.append("getConfigJson:function(){return _nb.getConfigJson(_bt);}");
             sb.append("});");
             sb.append("try{Object.defineProperty(window,'Android',{value:_api,writable:false,configurable:false});}catch(_e2){window.Android=_api;}");
             sb.append("window.AndroidBridge=window.Android;");
+            sb.append("window.__ZR_LANG__=").append(JSONObject.quote(bridge.getAppLanguage())).append(";");
+            sb.append("window.__ZR_RESOLVED_LANG__=").append(JSONObject.quote(bridge.getResolvedAppLanguage())).append(";");
             sb.append("}");
             sb.append("window.__APP_CONFIG__=Object.assign(window.__APP_CONFIG__||{}," ).append(appConfig.toString()).append(");");
             sb.append("window.__zrMicCallbacks={};");
@@ -66,7 +85,7 @@ public final class AppHtmlInjector {
             sb.append("openSystemPreferences:function(){try{if(window.Android)window.Android.openAppSettings();}catch(e){}return Promise.resolve();}");
             sb.append("};");
             sb.append("})();</script>");
-            sb.append("<script src=\"/zr/bridge.js\"></script>");
+            sb.append("<script src=\"/zr/bridge.js\"></script><script src=\"/zr/zr_settings.js\"></script>");
 
             int head = html.indexOf("<head>");
             if (head >= 0) {

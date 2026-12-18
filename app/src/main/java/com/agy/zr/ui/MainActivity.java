@@ -107,6 +107,7 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        CoreServerService.setMainActivityVisible(true);
         if (webView != null) {
             webView.onResume();
             webView.evaluateJavascript("window.dispatchEvent(new Event('agy:host-resume'));", null);
@@ -116,6 +117,7 @@ public final class MainActivity extends Activity implements CoreState.Listener {
 
     @Override
     protected void onPause() {
+        CoreServerService.setMainActivityVisible(false);
         if (webView != null) {
             webView.onPause();
         }
@@ -134,8 +136,20 @@ public final class MainActivity extends Activity implements CoreState.Listener {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
+        if (webView != null) {
+            webView.evaluateJavascript(
+                    "(function(){try{return window.__zrHandleBack?window.__zrHandleBack():'unhandled';}catch(e){return 'unhandled';}})()",
+                    val -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if ("\"handled\"".equals(val)) {
+                            return;
+                        }
+                        if (webView != null && webView.canGoBack()) {
+                            webView.goBack();
+                            return;
+                        }
+                        moveTaskToBack(true);
+                    });
             return;
         }
         moveTaskToBack(true);
@@ -182,6 +196,17 @@ public final class MainActivity extends Activity implements CoreState.Listener {
             if (!uiReadySignaled && splash != null) {
                 splash.showError("UI error: " + (msg != null ? msg : "unknown"));
             }
+        });
+    }
+
+    public void pushBackupStateToWeb(final String stateJson) {
+        if (webView == null || stateJson == null) return;
+        mainHandler.post(() -> {
+            if (webView == null) return;
+            webView.evaluateJavascript(
+                    "window.__zrOnBackupStateChanged&&window.__zrOnBackupStateChanged("
+                            + org.json.JSONObject.quote(stateJson) + ");",
+                    null);
         });
     }
 
@@ -336,9 +361,18 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     }
 
     private void requestStartupPermissions() {
+        java.util.List<String> perms = new java.util.ArrayList<>();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF_PERM);
+            perms.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        }
+        if (!perms.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(perms.toArray(new String[0]), REQ_NOTIF_PERM);
         }
     }
 

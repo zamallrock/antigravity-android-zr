@@ -150,9 +150,11 @@ PY
 echo "[5/9] Staging official Web UI + ZR bridge and validating JS syntax"
 cp -r "$WEB_OFFICIAL/"* "$WORK_DIR/assets/web/"
 mkdir -p "$WORK_DIR/assets/web/zr"
-cp -f "$SCRIPT_DIR/web/zr/bridge.js" "$WORK_DIR/assets/web/zr/bridge.js"
+cp -f "$SCRIPT_DIR/web/zr/"*.js "$WORK_DIR/assets/web/zr/"
 if command -v node >/dev/null 2>&1; then
-    node --check "$WORK_DIR/assets/web/zr/bridge.js"
+    for jsf in "$WORK_DIR/assets/web/zr/"*.js; do
+        node --check "$jsf"
+    done
 fi
 
 if [ "$SKIP_ENV" -eq 0 ] && [ -f "$SCRIPT_DIR/vendor/termux/bootstrap-aarch64.zip" ]; then

@@ -1,0 +1,11 @@
+# Build inputs & binaries (fetched automatically by CI / build scripts)
+vendor/
+tools/
+core/
+dist/
+.local-secrets/
+*.keystore
+*.jks
+*.apk
+__pycache__/
+*.pyc

@@ -1,0 +1,269 @@
+package com.agy.zr.bridge;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.system.Os;
+import android.util.Log;
+import android.webkit.JavascriptInterface;
+import android.widget.Toast;
+
+import com.agy.zr.BuildConfig;
+import com.agy.zr.backup.BackupManager;
+import com.agy.zr.core.CoreServerService;
+import com.agy.zr.core.CoreState;
+import com.agy.zr.runtime.RuntimeInstaller;
+import com.agy.zr.runtime.RuntimePaths;
+import com.agy.zr.ui.MainActivity;
+import com.agy.zr.update.ZrUpdateManager;
+
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/** Capability-wrapped JS <-> Android bridge guarded by a per-session random auth token. */
+public final class ZrAndroidBridge {
+
+    private static final String TAG = "ZrAndroidBridge";
+    private static final String PREFS = "zr_prefs";
+
+    private final MainActivity activity;
+    private final String nativeBindingName = "__zrNative_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    private final String authToken = UUID.randomUUID().toString();
+    private final RuntimePaths paths;
+
+    public ZrAndroidBridge(MainActivity activity) {
+        this.activity = activity;
+        this.paths = new RuntimePaths(activity);
+    }
+
+    public String bindingName() {
+        return nativeBindingName;
+    }
+
+    public String authToken() {
+        return authToken;
+    }
+
+    private boolean isAuthorized(String token) {
+        return authToken.equals(token);
+    }
+
+    @JavascriptInterface
+    public void onUiReady(String token) {
+        if (!isAuthorized(token)) return;
+        activity.onWebUiReady();
+    }
+
+    @JavascriptInterface
+    public void onUiError(String token, String msg) {
+        if (!isAuthorized(token)) return;
+        Log.e(TAG, "Web UI error: " + msg);
+        activity.onWebUiError(msg);
+    }
+
+    @JavascriptInterface
+    public String getAppVersion() {
+        return ZrUpdateManager.getInstance(activity).getInstalledVersion();
+    }
+
+    @JavascriptInterface
+    public String getTheme() {
+        SharedPreferences sp = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        return sp.getString("theme", "dark");
+    }
+
+    @JavascriptInterface
+    public void setTheme(String token, String mode) {
+        if (!isAuthorized(token)) return;
+        String clean = "light".equals(mode) ? "light" : "dark";
+        activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+                .edit().putString("theme", clean).apply();
+        activity.applySystemBarTheme(clean);
+    }
+
+    @JavascriptInterface
+    public String getUpdateStateJson() {
+        return ZrUpdateManager.getInstance(activity).getStateJson();
+    }
+
+    @JavascriptInterface
+    public void checkForAppUpdates(String token, boolean manual) {
+        if (!isAuthorized(token)) return;
+        ZrUpdateManager.getInstance(activity).checkForUpdates(manual);
+    }
+
+    @JavascriptInterface
+    public void applyAppUpdate(String token) {
+        if (!isAuthorized(token)) return;
+        ZrUpdateManager.getInstance(activity).applyUpdate(activity);
+    }
+
+    @JavascriptInterface
+    public void openUrl(String token, String url) {
+        if (!isAuthorized(token)) return;
+        if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
+        activity.runOnUiThread(() -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                activity.startActivity(i);
+            } catch (Throwable t) {
+                Log.w(TAG, "openUrl failed: " + t.getMessage());
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void openAppSettings(String token) {
+        if (!isAuthorized(token)) return;
+        activity.runOnUiThread(() -> {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + activity.getPackageName()));
+            activity.startActivity(i);
+        });
+    }
+
+    @JavascriptInterface
+    public void relaunchApp(String token) {
+        if (!isAuthorized(token)) return;
+        CoreServerService.requestRelaunch(activity);
+        activity.runOnUiThread(() -> activity.reloadWebUiAfterDelay(1500L));
+    }
+
+    @JavascriptInterface
+    public String getMicAccessStatus() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return "granted";
+        int p = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO);
+        return p == PackageManager.PERMISSION_GRANTED ? "granted" : "prompt";
+    }
+
+    @JavascriptInterface
+    public void requestMicAccess(String token, String callbackId) {
+        if (!isAuthorized(token)) return;
+        activity.requestMicrophonePermission(callbackId);
+    }
+
+    @JavascriptInterface
+    public String exportBackup(String token) {
+        if (!isAuthorized(token)) return "{\"ok\":false,\"error\":\"unauthorized\"}";
+        try {
+            File out = new BackupManager(activity).exportBackupToDownloads();
+            activity.runOnUiThread(() -> Toast.makeText(
+                    activity, "Backup saved: " + out.getName(), Toast.LENGTH_LONG).show());
+            JSONObject obj = new JSONObject();
+            obj.put("ok", true);
+            obj.put("path", out.getAbsolutePath());
+            return obj.toString();
+        } catch (Throwable t) {
+            return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(t.getMessage())) + "}";
+        }
+    }
+
+    @JavascriptInterface
+    public void requestRestoreBackup(String token) {
+        if (!isAuthorized(token)) return;
+        activity.openBackupRestorePicker();
+    }
+
+    @JavascriptInterface
+    public String installMarketplacePlugin(String token, String pluginName, String archiveUrl) {
+        if (!isAuthorized(token)) return "{\"success\":false,\"message\":\"unauthorized\"}";
+        if (pluginName == null || !pluginName.matches("[a-zA-Z0-9._-]+")) {
+            return "{\"success\":false,\"message\":\"invalid plugin name\"}";
+        }
+        if (archiveUrl == null || !archiveUrl.startsWith("https://")) {
+            return "{\"success\":false,\"message\":\"invalid archive URL\"}";
+        }
+        try {
+            File pluginsRoot = new File(new File(paths.geminiDir(), "config"), "plugins");
+            File targetDir = new File(pluginsRoot, pluginName);
+            RuntimeInstaller.deleteRecursive(targetDir);
+            targetDir.mkdirs();
+            String canonRoot = targetDir.getCanonicalPath() + File.separator;
+
+            HttpURLConnection conn = (HttpURLConnection) new URL(archiveUrl).openConnection();
+            conn.setConnectTimeout(15_000);
+            conn.setReadTimeout(60_000);
+            conn.setRequestProperty("User-Agent", "Antigravity-ZR/" + BuildConfig.VERSION_NAME);
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                throw new IllegalStateException("Plugin download HTTP " + code);
+            }
+            try (InputStream in = new BufferedInputStream(conn.getInputStream(), 65536);
+                 ZipInputStream zis = new ZipInputStream(in)) {
+                ZipEntry e;
+                byte[] buf = new byte[65536];
+                while ((e = zis.getNextEntry()) != null) {
+                    String name = e.getName().replaceFirst("^/+", "");
+                    if (name.isEmpty() || name.contains("..")) continue;
+                    // Strip single leading folder matching pluginName if archive was zipped with wrapper dir
+                    if (name.startsWith(pluginName + "/")) {
+                        name = name.substring(pluginName.length() + 1);
+                    }
+                    if (name.isEmpty()) continue;
+                    File out = new File(targetDir, name);
+                    if (!out.getCanonicalPath().startsWith(canonRoot)) continue;
+                    if (e.isDirectory()) {
+                        out.mkdirs();
+                    } else {
+                        File p = out.getParentFile();
+                        if (p != null) p.mkdirs();
+                        try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out), 65536)) {
+                            int n;
+                            while ((n = zis.read(buf)) != -1) bos.write(buf, 0, n);
+                        }
+                        if (name.contains("/bin/") || name.endsWith(".sh")) {
+                            try {
+                                Os.chmod(out.getAbsolutePath(), 0755);
+                            } catch (Throwable ignored) {
+                                out.setExecutable(true, false);
+                            }
+                        }
+                    }
+                }
+            } finally {
+                conn.disconnect();
+            }
+            JSONObject ok = new JSONObject();
+            ok.put("success", true);
+            ok.put("message", "Installed " + pluginName);
+            return ok.toString();
+        } catch (Throwable t) {
+            Log.e(TAG, "Plugin install failed: " + t.getMessage(), t);
+            return "{\"success\":false,\"message\":" + JSONObject.quote(String.valueOf(t.getMessage())) + "}";
+        }
+    }
+
+    @JavascriptInterface
+    public String getConfigJson(String token) {
+        if (!isAuthorized(token)) return "{}";
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("appName", BuildConfig.APP_NAME);
+            obj.put("appFullName", BuildConfig.APP_FULL_NAME);
+            obj.put("appVersion", getAppVersion());
+            obj.put("coreVersion", BuildConfig.CORE_VERSION);
+            obj.put("enginePort", CoreState.port());
+            obj.put("csrfToken", CoreState.csrfToken());
+            obj.put("githubRepo", BuildConfig.GITHUB_REPO);
+            obj.put("pluginsCatalogUrl", BuildConfig.PLUGINS_CATALOG_URL);
+            return obj.toString();
+        } catch (Throwable t) {
+            return "{}";
+        }
+    }
+}

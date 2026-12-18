@@ -1,23 +1,121 @@
-# Antigravity ZR for Android (Unofficial)
+<p align="center">
+  <img src="branding/ic_launcher_source.png" width="128" alt="Antigravity ZR logo">
+</p>
 
-Standalone native ARM64 Android host for Google Antigravity (`com.agy.zr`), built directly from official Google Antigravity Linux ARM64 releases with GitHub Releases OTA auto-updates that preserve all user data across upgrades.
+<h1 align="center">Antigravity ZR for Android</h1>
 
-## Highlights
+<p align="center">
+  Unofficial standalone Android host for Google Antigravity, built from the official Linux ARM64 release.
+</p>
 
-- **Direct Upstream Parity:** Runs official Google Antigravity Linux ARM64 `language_server` and Web Workbench natively on Android via Android-compatible glibc (`targetSdkVersion 28`, no PRoot/QEMU virtualization).
-- **Standalone Native Execution:** Full engine runtime, OAuth login, terminal Bionic userspace (`/data/data/com.agy.zr/files/usr`), Backup/Restore, and OTA updates run directly on stock Android without root or external bridge apps.
-- **In-Place OTA Updates Without Data Loss:** `ZrUpdateManager` checks `zamallrock/antigravity-android-zr` GitHub Releases, verifies APK size/ZIP/package signature, and installs via Android's System PackageInstaller (`UpdateApkProvider`). Only `files/runtime/` and `files/web/` are updated; `files/.gemini/` (chats, auth tokens, settings, plugins) and `files/usr/` remain untouched.
-- **Dynamic AOT Patcher (`patches/patch_runner.py`):** Resolves Go `pclntab` function bounds dynamically (no fixed offsets, fail-closed, idempotent) for Android seccomp (`faccessat2`, `fchmodat2`, `pidfd_open`, `copy_file_range`), `CONFIG_USER_NS=n` fallback, and relative DNS (`etc//resolv.conf`).
-- **Side-by-Side Safe:** Uses `com.agy.zr` (exact 10-character package ID matching `com.termux` for ELF prefix rewriting) on dedicated loopback port `45167`.
+<p align="center">
+  <a href="https://github.com/zamallrock/antigravity-android-zr/releases/latest"><img src="https://img.shields.io/github/v/release/zamallrock/antigravity-android-zr?label=release&color=8B5CF6" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Android-7.0%2B%20ARM64-22D3EE" alt="Android 7.0+ ARM64">
+  <img src="https://img.shields.io/badge/root-not%20required-64748B" alt="No root required">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FBBF24" alt="MIT License"></a>
+</p>
 
-## Building Locally
+---
+
+Antigravity ZR runs the official Google Antigravity `language_server` and Web UI directly on an Android phone. It does not use PRoot, QEMU, root, or any helper app. The package ID is `com.agy.zr` and the local engine listens on `127.0.0.1:45167`, so it can sit next to other Antigravity builds on the same device.
+
+## Download
+
+Grab the latest APK from [Releases](https://github.com/zamallrock/antigravity-android-zr/releases/latest) and install it. Once installed, the app checks this repository for new releases and updates itself in place.
+
+| Requirement | Value |
+| :--- | :--- |
+| Android version | 7.0 or newer (`minSdk 24`) |
+| CPU | ARM64 (`aarch64`) |
+| Root | Not required |
+| Package ID | `com.agy.zr` |
+| Engine port | `127.0.0.1:45167` |
+
+## Features
+
+### Official engine, native on Android
+The build takes `language_server` and the Web UI from Google's Linux ARM64 tarball and runs them with an Android-compatible glibc. A Termux-based Bionic userspace is unpacked into `files/usr`, so the agent has `bash`, `pkg`, `curl`, `git`, and the rest of a normal shell.
+
+### Updates that keep your data
+`ZrUpdateManager` reads the latest GitHub Release, downloads the APK in the background, checks its size, ZIP header, and package name, then hands it to Android's package installer. An update only replaces `files/runtime/` and `files/web/`. Your chats, login, settings, and plugins in `files/.gemini/` and your installed packages in `files/usr/` stay where they are.
+
+### Application ZR settings
+A separate **Application ZR** screen inside Settings holds the Android-specific options:
+
+- App language: Auto, English, Indonesian, Spanish, Russian, Arabic, Simplified Chinese, Traditional Chinese
+- Manual update check and OTA status
+- Backup and restore of conversations, skills, plugins, and project settings to `Download/`
+- Toggles to hide the permissions selector and voice button in the chat input bar
+- Power controls: idle auto-stop (default 10 minutes), stop on swipe-away, CPU wake lock, and Stop & Exit
+
+### Light on memory
+The Go engine gets a `GOMEMLIMIT` based on the phone's RAM:
+
+| Device RAM | `GOMEMLIMIT` |
+| :--- | :--- |
+| up to 4.2 GB | 256 MiB |
+| up to 6.4 GB | 384 MiB |
+| up to 8.6 GB | 512 MiB |
+| above 8.6 GB | 768 MiB |
+
+When the app is in the background with no agent activity, the engine stops after the idle timeout you pick.
+
+### Plugin marketplace
+The Marketplace includes a **Built for Antigravity ZR** shelf with six native ARM64 plugins (GitHub, Remotion, Video Studio 3D, PeakCut, Craft Anything, Office Studio). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
+
+### Permissions on demand
+At startup the app only asks for notification permission (Android 13+). Storage permission is requested when you export a backup to `Download/`.
+
+## Where your data lives
+
+| Path | Contents | Kept on update | Kept on uninstall |
+| :--- | :--- | :---: | :---: |
+| `files/.gemini/` | Chats, artifacts, login, settings, plugins | Yes | No, export a backup first |
+| `files/usr/` | Shell and packages installed with `pkg` | Yes | No |
+| `files/runtime/`, `files/web/` | Engine and Web UI | Replaced | No |
+| `/storage/emulated/0/...` | Project folders you add yourself | Yes | Yes |
+
+Conversations started without a project folder run inside `files/` and are saved under `files/.gemini/antigravity-app/brain/`.
+
+## Building
+
+The build script runs on Android (inside a Termux-style shell) or on Linux. Upstream binaries are not stored in this repository; place them under `vendor/` and `core/` first (see `.github/workflows/auto-release.yml` for the exact download steps).
 
 ```bash
-# Build v2.41.1 (lower version for OTA upgrade verification)
+# Older version, useful for testing OTA updates
 bash build.sh --version 2.41.1
 
-# Build v2.42.0 (latest upstream)
+# Latest upstream
 bash build.sh --version 2.42.0
+
+# Revision of the same upstream version (versionCode 2420003)
+bash build.sh --version 2.42.0-zr3
 ```
 
-> Unofficial community project by `zamallrock`. Not affiliated with or endorsed by Google.
+The signed APK is written to `dist/`. `build.sh` patches `language_server` with `patches/patch_runner.py`, which finds Go function bounds from `pclntab` at build time instead of using fixed offsets, and stops the build if any patch fails to verify.
+
+### Automatic releases
+`auto-release.yml` runs every day at 04:00 UTC and can be started by hand from the Actions tab. It reads the latest Linux ARM64 version from `antigravity.google/download`. If no release exists for that version yet, it downloads the upstream files, builds and signs the APK with the keystore stored in repository secrets, and publishes a new release.
+
+## Project layout
+
+```text
+app/src/main/java/com/agy/zr/
+  backup/     Backup and restore
+  bridge/     JavaScript bridge, plugin installer
+  core/       Engine supervisor, foreground service, power settings
+  runtime/    Asset unpacking, Bionic bootstrap, paths
+  ui/         WebView activity, splash, local asset server
+  update/     GitHub Releases OTA
+web/zr/       bridge.js and zr_settings.js injected into the Web UI
+patches/      Build-time patcher for language_server
+env/          Termux bootstrap rewriter (com.termux -> com.agy.zr)
+```
+
+## License
+
+The original source code in this repository is released under the [MIT License](LICENSE). Google Antigravity, Termux packages, and glibc are third-party components under their own terms; see [NOTICE](NOTICE).
+
+## Disclaimer
+
+Antigravity ZR is an unofficial community project by [zamallrock](https://github.com/zamallrock). It is not affiliated with, endorsed by, or supported by Google. "Google" and "Antigravity" are trademarks of Google LLC.

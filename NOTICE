@@ -1,0 +1,30 @@
+Antigravity ZR for Android
+Copyright (c) 2026 zamallrock
+
+The MIT License in LICENSE covers only the original source code in this
+repository: the Android host app (app/), the injected Web UI scripts (web/zr/),
+the build scripts (build.sh, patches/, env/), and the GitHub Actions workflow.
+
+Release APKs also bundle third-party components that are NOT covered by the
+MIT License. They remain the property of their owners and are distributed
+under their own terms:
+
+1. Google Antigravity
+   language_server and the Antigravity Web UI are downloaded from Google's
+   official Linux ARM64 release (antigravity.google). They are proprietary
+   software of Google LLC and subject to Google's terms of service.
+   "Google" and "Antigravity" are trademarks of Google LLC.
+   This project is not affiliated with or endorsed by Google.
+
+2. Termux packages (bootstrap userspace)
+   https://github.com/termux/termux-packages
+   Each package keeps its upstream license (GPL, LGPL, BSD, MIT, and others).
+   License texts are shipped inside the bootstrap under usr/share/doc/.
+
+3. GNU C Library (glibc) and GCC runtime libraries for Android
+   https://packages.termux.dev/apt/termux-glibc/
+   glibc is licensed under the GNU LGPL v2.1 or later. libgcc_s is licensed
+   under the GNU GPL v3 with the GCC Runtime Library Exception.
+
+4. CA certificates
+   Mozilla CA certificate bundle, licensed under the Mozilla Public License 2.0.

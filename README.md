@@ -61,7 +61,7 @@ The Go engine gets a `GOMEMLIMIT` based on the phone's RAM:
 When the app is in the background with no agent activity, the engine stops after the idle timeout you pick.
 
 ### Plugin marketplace
-The Marketplace includes a **Built for Antigravity ZR** shelf with six native ARM64 plugins (GitHub, Remotion, Video Studio 3D, PeakCut, Craft Anything, Office Studio). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
+The Marketplace includes a **Built for Antigravity ZR** shelf with six native ARM64 plugins (ZR GitHub, ZR Remotion, ZR Video 3D, ZR PeakCut, ZR Craft Anything, ZR Office). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
 
 ### Permissions on demand
 At startup the app only asks for notification permission (Android 13+). It asks for storage permission only when you export a backup to `Download/`.

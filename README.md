@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="branding/ic_launcher_source.png" width="128" alt="Antigravity ZR logo">
+  <img src="branding/ic_launcher_source.png" width="128" height="128" alt="Antigravity ZR logo">
 </p>
 
 <h1 align="center">Antigravity ZR for Android</h1>
@@ -34,7 +34,7 @@ Grab the latest APK from [Releases](https://github.com/zamallrock/antigravity-an
 ## Features
 
 ### Official engine, native on Android
-The build takes `language_server` and the Web UI from Google's Linux ARM64 tarball and runs them with an Android-compatible glibc. A Termux-based Bionic userspace is unpacked into `files/usr`, so the agent has `bash`, `pkg`, `curl`, `git`, and the rest of a normal shell.
+The build takes `language_server` and the Web UI from Google's Linux ARM64 tarball and runs them with an Android-compatible glibc. On first launch, the app unpacks a Termux-based Bionic userspace into `files/usr` so the agent has `bash`, `pkg`, `curl`, `git`, and standard shell utilities.
 
 ### Updates that keep your data
 `ZrUpdateManager` reads the latest GitHub Release, downloads the APK in the background, checks its size, ZIP header, and package name, then hands it to Android's package installer. An update only replaces `files/runtime/` and `files/web/`. Your chats, login, settings, and plugins in `files/.gemini/` and your installed packages in `files/usr/` stay where they are.
@@ -64,7 +64,7 @@ When the app is in the background with no agent activity, the engine stops after
 The Marketplace includes a **Built for Antigravity ZR** shelf with six native ARM64 plugins (GitHub, Remotion, Video Studio 3D, PeakCut, Craft Anything, Office Studio). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
 
 ### Permissions on demand
-At startup the app only asks for notification permission (Android 13+). Storage permission is requested when you export a backup to `Download/`.
+At startup the app only asks for notification permission (Android 13+). It asks for storage permission only when you export a backup to `Download/`.
 
 ## Where your data lives
 
@@ -79,9 +79,9 @@ Conversations started without a project folder run inside `files/` and are saved
 
 ## Building
 
-`build.sh` runs on Android (Termux-style shell) or Linux. Upstream binaries are not stored in this repository; place them under `vendor/` and `core/` first (see `.github/workflows/auto-release.yml` for the exact download steps).
+`build.sh` runs on Android (Termux-style shell) or Linux. This repository does not store upstream binaries. Place them under `vendor/` and `core/` first (see `.github/workflows/auto-release.yml` for the exact download steps).
 
-**Required tools:** `aapt`, `javac`, `java`, `d8`, `zipalign`, `apksigner`, `zip`, `unzip`, `python3`, `sha256sum`, `keytool`, and `tools/android.jar`.
+**Required tools:** `aapt`, `javac`, `java`, `d8`, `zipalign`, `apksigner`, `zip`, `unzip`, `python3`, `sha256sum`, and `keytool`, plus the Android platform JAR at `tools/android.jar`.
 
 ```bash
 # Build latest version from config/app.env
@@ -95,16 +95,16 @@ bash build.sh --version 2.42.0
 bash build.sh --version 2.42.0-zr3
 ```
 
-The signed APK (`v2+v3`) is written to `dist/`. During the build, `patches/patch_runner.py` resolves Go function bounds dynamically from `pclntab` (no fixed offsets) and aborts if any patch fails verification.
+`build.sh` writes the signed APK (`v2+v3`) to `dist/`. During the build, `patches/patch_runner.py` resolves Go function bounds dynamically from `pclntab` (no fixed offsets) and aborts if any patch fails verification.
 
 ### Automatic releases (GitHub Actions)
 
-`.github/workflows/auto-release.yml` runs daily at `04:00 UTC` and can also be triggered manually from the **Actions** tab:
+`.github/workflows/auto-release.yml` runs daily at `04:00 UTC`, or whenever you start it manually from the **Actions** tab:
 
 1. Checks `antigravity.google/download` for the latest Linux ARM64 version.
 2. Skips if a GitHub Release for that version already exists.
 3. Downloads upstream Antigravity, Termux bootstrap, Android-compatible `glibc`, and CA certificates.
-4. Builds, signs with the keystore from repository secrets (`ZR_KEYSTORE_B64`, `ZR_KEY_ALIAS`, `ZR_KEY_PASS`), and publishes a new release.
+4. Builds, signs with the keystore stored in encrypted GitHub Actions secrets (`ZR_KEYSTORE_B64`, `ZR_KEY_ALIAS`, `ZR_KEY_PASS`), and publishes a new release.
 
 ## Project layout
 
@@ -125,7 +125,7 @@ The signed APK (`v2+v3`) is written to `dist/`. During the build, `patches/patch
 
 ## License
 
-The original source code in this repository is released under the [MIT License](LICENSE). Google Antigravity, Termux packages, and glibc are third-party components under their own terms; see [NOTICE](NOTICE).
+The original source code in this repository uses the [MIT License](LICENSE). Google Antigravity, Termux packages, and glibc are third-party components under their own terms; see [NOTICE](NOTICE).
 
 ## Disclaimer
 

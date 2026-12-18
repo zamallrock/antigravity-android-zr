@@ -9,15 +9,30 @@ import sys
 import tarfile
 import zipfile
 
-OLD_PREFIX = b"/data/data/com.termux/files/usr"
-NEW_PREFIX = b"/data/data/com.agy.zr/files/usr"
-assert len(OLD_PREFIX) == len(NEW_PREFIX) == 31
+OLD_BASE = b"/data/data/com.termux/"
+NEW_BASE = b"/data/data/com.agy.zr/"
+assert len(OLD_BASE) == len(NEW_BASE) == 22
 
 
 def rewrite_bytes(data: bytes) -> bytes:
-    if OLD_PREFIX in data:
-        return data.replace(OLD_PREFIX, NEW_PREFIX)
+    if OLD_BASE in data:
+        return data.replace(OLD_BASE, NEW_BASE)
     return data
+
+
+def _extract_order_key(name: str):
+    # Extract libraries and runtime config before bin/ so executables always have deps present.
+    if name.startswith("lib/"):
+        return (0, name)
+    if name.startswith("etc/"):
+        return (1, name)
+    if name.startswith("libexec/"):
+        return (2, name)
+    if name.startswith("share/"):
+        return (3, name)
+    if name.startswith("bin/"):
+        return (5, name)
+    return (4, name)
 
 
 def build_bootstrap(zip_path: str, out_tar_gz: str):
@@ -26,8 +41,11 @@ def build_bootstrap(zip_path: str, out_tar_gz: str):
     files_written = 0
     rewritten_count = 0
 
-    with zipfile.ZipFile(zip_path, "r") as zf, tarfile.open(out_tar_gz, "w:gz", compresslevel=6) as tf:
-        for info in zf.infolist():
+    with zipfile.ZipFile(zip_path, "r") as zf, tarfile.open(
+        out_tar_gz, "w:gz", compresslevel=6, format=tarfile.GNU_FORMAT
+    ) as tf:
+        infos = sorted(zf.infolist(), key=lambda i: _extract_order_key(i.filename))
+        for info in infos:
             name = info.filename
             if name == "SYMLINKS.txt":
                 raw = zf.read(info).decode("utf-8", errors="replace")
@@ -35,8 +53,8 @@ def build_bootstrap(zip_path: str, out_tar_gz: str):
                     if "\u2190" in line:
                         target, link_path = line.split("\u2190", 1)
                         target = target.replace(
-                            "/data/data/com.termux/files/usr",
-                            "/data/data/com.agy.zr/files/usr",
+                            "/data/data/com.termux/",
+                            "/data/data/com.agy.zr/",
                         )
                         symlinks.append((link_path.strip(), target.strip()))
                 continue
@@ -55,8 +73,12 @@ def build_bootstrap(zip_path: str, out_tar_gz: str):
             ti = tarfile.TarInfo(name=name)
             ti.size = len(patched)
             unix_mode = (info.external_attr >> 16) & 0o777
-            if unix_mode == 0:
-                unix_mode = 0o755 if (name.startswith("bin/") or name.startswith("libexec/")) else 0o644
+            if name.startswith("bin/") or name.startswith("libexec/") or ".so" in os.path.basename(name):
+                unix_mode = 0o755
+            elif unix_mode == 0 or (unix_mode & 0o444) == 0:
+                unix_mode = 0o644
+            elif unix_mode in (0o600, 0o700):
+                unix_mode = 0o755 if (unix_mode & 0o100) else 0o644
             ti.mode = unix_mode
             tf.addfile(ti, io.BytesIO(patched))
             files_written += 1

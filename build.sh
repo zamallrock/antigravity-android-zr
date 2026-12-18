@@ -160,7 +160,7 @@ fi
 if [ "$SKIP_ENV" -eq 0 ] && [ -f "$SCRIPT_DIR/vendor/termux/bootstrap-aarch64.zip" ]; then
     echo "[5b/9] Preparing 10-char rewritten Bionic bootstrap (com.agy.zr)"
     BOOTSTRAP_CACHE="$SCRIPT_DIR/vendor/termux/bootstrap-com.agy.zr.tar.gz"
-    if [ ! -f "$BOOTSTRAP_CACHE" ]; then
+    if [ ! -f "$BOOTSTRAP_CACHE" ] || [ "$SCRIPT_DIR/env/prepare_bootstrap.py" -nt "$BOOTSTRAP_CACHE" ]; then
         python3 "$SCRIPT_DIR/env/prepare_bootstrap.py" \
             "$SCRIPT_DIR/vendor/termux/bootstrap-aarch64.zip" \
             "$BOOTSTRAP_CACHE"

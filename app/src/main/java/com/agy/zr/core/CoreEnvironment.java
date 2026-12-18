@@ -46,7 +46,9 @@ public final class CoreEnvironment {
         env.put("PATH", basePath + (inherited != null && !inherited.isEmpty() ? ":" + inherited : ""));
 
         File bash = new File(usrBin, "bash");
-        env.put("SHELL", bash.isFile() ? bash.getAbsolutePath() : "/system/bin/sh");
+        File supportLib = new File(paths.usrDir(), "lib/libandroid-support.so");
+        boolean bashReady = paths.envReadyMarker().isFile() && bash.isFile() && supportLib.isFile();
+        env.put("SHELL", bashReady ? bash.getAbsolutePath() : "/system/bin/sh");
 
         // Pure-Go resolver reads relative etc//resolv.conf inside filesDir.
         env.put("GODEBUG", "netdns=go");

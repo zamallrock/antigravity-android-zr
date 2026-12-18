@@ -89,7 +89,11 @@ public final class RuntimeInstaller {
     }
 
     private void installBionicEnvOnce() throws IOException {
-        if (paths.envReadyMarker().isFile() && new File(paths.usrBinDir(), "bash").isFile()) {
+        File bash = new File(paths.usrBinDir(), "bash");
+        File supportLib = new File(paths.usrDir(), "lib/libandroid-support.so");
+        File pkgBin = new File(paths.usrBinDir(), "pkg");
+        File shLink = new File(paths.usrBinDir(), "sh");
+        if (paths.envReadyMarker().isFile() && bash.isFile() && supportLib.isFile() && pkgBin.isFile() && shLink.exists()) {
             return;
         }
         AssetManager am = appContext.getAssets();
@@ -110,8 +114,22 @@ public final class RuntimeInstaller {
                 }
             }
         }
+        File usrLib = new File(paths.usrDir(), "lib");
+        if (usrLib.isDirectory()) {
+            File[] libs = usrLib.listFiles();
+            if (libs != null) {
+                for (File f : libs) {
+                    if (f.isFile() && f.getName().contains(".so")) {
+                        chmodSafe(f, 0755);
+                    }
+                }
+            }
+        }
+        if (!supportLib.isFile() || !bash.isFile()) {
+            throw new IOException("Bootstrap incomplete: bash=" + bash.isFile() + " libandroid-support=" + supportLib.isFile());
+        }
         try (FileOutputStream fos = new FileOutputStream(paths.envReadyMarker())) {
-            fos.write("ready\n".getBytes(StandardCharsets.UTF_8));
+            fos.write("ready-v2\n".getBytes(StandardCharsets.UTF_8));
         }
         Log.i(TAG, "Bionic userspace bootstrap ready at " + paths.usrDir());
     }
@@ -227,7 +245,16 @@ public final class RuntimeInstaller {
                     }
                     continue;
                 }
-                if (type == 'x' || type == 'g') {
+                if (type == 'x') {
+                    byte[] paxBuf = new byte[(int) size];
+                    readFully(gz, paxBuf, (int) size);
+                    skipPadding(gz, size);
+                    String[] paxFields = parsePaxHeader(paxBuf);
+                    if (paxFields[0] != null) pendingLongName = paxFields[0];
+                    if (paxFields[1] != null) pendingLongLink = paxFields[1];
+                    continue;
+                }
+                if (type == 'g') {
                     skipBytes(gz, size);
                     skipPadding(gz, size);
                     continue;
@@ -248,11 +275,13 @@ public final class RuntimeInstaller {
                 }
 
                 if (type == '5') {
+                    if (isRealFile(outFile)) outFile.delete();
                     outFile.mkdirs();
                 } else if (type == '2') {
                     File p = outFile.getParentFile();
                     if (p != null) p.mkdirs();
-                    if (outFile.exists()) outFile.delete();
+                    if (isRealDirectory(outFile)) deleteRecursive(outFile);
+                    else outFile.delete();
                     try {
                         Os.symlink(linkName, outFile.getAbsolutePath());
                     } catch (Throwable ignored) {
@@ -260,6 +289,7 @@ public final class RuntimeInstaller {
                 } else if (type == '0' || type == 0) {
                     File p = outFile.getParentFile();
                     if (p != null) p.mkdirs();
+                    if (isRealDirectory(outFile)) deleteRecursive(outFile);
                     try (BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(outFile), 65536)) {
                         long rem = size;
                         byte[] buf = new byte[65536];
@@ -278,6 +308,34 @@ public final class RuntimeInstaller {
                 skipPadding(gz, size);
             }
         }
+    }
+
+    private static String[] parsePaxHeader(byte[] paxBuf) {
+        String path = null;
+        String linkPath = null;
+        int off = 0;
+        while (off < paxBuf.length) {
+            int sp = off;
+            while (sp < paxBuf.length && paxBuf[sp] != ' ') sp++;
+            if (sp >= paxBuf.length) break;
+            int recLen;
+            try {
+                recLen = Integer.parseInt(new String(paxBuf, off, sp - off, StandardCharsets.US_ASCII));
+            } catch (NumberFormatException e) {
+                break;
+            }
+            if (recLen <= 0 || off + recLen > paxBuf.length) break;
+            int end = off + recLen;
+            if (end > sp + 1 && paxBuf[end - 1] == '\n') end--;
+            String entry = new String(paxBuf, sp + 1, end - (sp + 1), StandardCharsets.UTF_8);
+            if (entry.startsWith("path=")) {
+                path = entry.substring(5);
+            } else if (entry.startsWith("linkpath=")) {
+                linkPath = entry.substring(9);
+            }
+            off += recLen;
+        }
+        return new String[]{path, linkPath};
     }
 
     private static int readFully(InputStream in, byte[] buf, int len) throws IOException {
@@ -356,6 +414,23 @@ public final class RuntimeInstaller {
                 bos.write(buf, 0, n);
             }
             return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static boolean isRealDirectory(File f) {
+        try {
+            return android.system.OsConstants.S_ISDIR(Os.lstat(f.getAbsolutePath()).st_mode);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean isRealFile(File f) {
+        try {
+            int mode = Os.lstat(f.getAbsolutePath()).st_mode;
+            return android.system.OsConstants.S_ISREG(mode) || android.system.OsConstants.S_ISLNK(mode);
+        } catch (Throwable t) {
+            return false;
         }
     }
 

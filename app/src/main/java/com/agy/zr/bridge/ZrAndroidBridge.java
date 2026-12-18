@@ -265,18 +265,20 @@ public final class ZrAndroidBridge {
     @JavascriptInterface
     public String exportBackup(String token, boolean conv, boolean skills, boolean proj) {
         if (!isAuthorized(token)) return "{\"ok\":false,\"error\":\"unauthorized\"}";
-        BackupManager bm = new BackupManager(activity);
-        bm.exportBackupAsync(conv, skills, proj, stateJson -> {
-            activity.pushBackupStateToWeb(stateJson);
-            try {
-                JSONObject o = new JSONObject(stateJson);
-                if ("done".equals(o.optString("phase")) && !o.optString("lastPath").isEmpty()) {
-                    String name = new File(o.optString("lastPath")).getName();
-                    activity.runOnUiThread(() -> Toast.makeText(
-                            activity, "Backup saved: " + name, Toast.LENGTH_LONG).show());
+        activity.runWithStoragePermission(() -> {
+            BackupManager bm = new BackupManager(activity);
+            bm.exportBackupAsync(conv, skills, proj, stateJson -> {
+                activity.pushBackupStateToWeb(stateJson);
+                try {
+                    JSONObject o = new JSONObject(stateJson);
+                    if ("done".equals(o.optString("phase")) && !o.optString("lastPath").isEmpty()) {
+                        String name = new File(o.optString("lastPath")).getName();
+                        activity.runOnUiThread(() -> Toast.makeText(
+                                activity, "Backup saved: " + name, Toast.LENGTH_LONG).show());
+                    }
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
-            }
+            });
         });
         return "{\"ok\":true,\"started\":true}";
     }

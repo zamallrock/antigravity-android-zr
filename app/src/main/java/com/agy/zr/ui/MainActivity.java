@@ -39,6 +39,7 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     private static final int REQ_RESTORE_BACKUP = 4002;
     private static final int REQ_MIC_PERM = 4003;
     private static final int REQ_NOTIF_PERM = 4004;
+    private static final int REQ_STORAGE_PERM = 4005;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebView webView;
@@ -50,6 +51,7 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     private volatile boolean uiReadySignaled = false;
     private ValueCallback<Uri[]> pendingFileCallback;
     private String pendingMicCallbackId;
+    private Runnable pendingStorageAction;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -269,6 +271,23 @@ public final class MainActivity extends Activity implements CoreState.Listener {
         }
     }
 
+    public void runWithStoragePermission(final Runnable action) {
+        mainHandler.post(() -> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                    || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                action.run();
+                return;
+            }
+            pendingStorageAction = action;
+            requestPermissions(
+                    new String[]{
+                            Manifest.permission.READ_EXTERNAL_STORAGE,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    },
+                    REQ_STORAGE_PERM);
+        });
+    }
+
     public boolean openWebFileChooser(ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams params) {
         if (pendingFileCallback != null) {
             pendingFileCallback.onReceiveValue(null);
@@ -330,6 +349,15 @@ public final class MainActivity extends Activity implements CoreState.Listener {
         if (requestCode == REQ_MIC_PERM) {
             boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             resolveMicCallback(ok ? "granted" : "denied");
+        } else if (requestCode == REQ_STORAGE_PERM) {
+            Runnable action = pendingStorageAction;
+            pendingStorageAction = null;
+            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (ok && action != null) {
+                action.run();
+            } else if (!ok) {
+                Toast.makeText(this, "Storage permission is required to save backups to Downloads.", Toast.LENGTH_LONG).show();
+            }
         }
     }
 
@@ -361,18 +389,9 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     }
 
     private void requestStartupPermissions() {
-        java.util.List<String> perms = new java.util.ArrayList<>();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-            perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-        }
-        if (!perms.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            requestPermissions(perms.toArray(new String[0]), REQ_NOTIF_PERM);
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF_PERM);
         }
     }
 

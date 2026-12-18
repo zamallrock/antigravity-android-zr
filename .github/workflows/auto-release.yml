@@ -18,20 +18,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Detect latest official Google Antigravity Linux ARM64 release
         id: detect
+        env:
+          FORCE_VERSION: ${{ github.event.inputs.force_version }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, re, urllib.request
+          import os, re, urllib.request
           html = urllib.request.urlopen("https://antigravity.google/download", timeout=30).read().decode("utf-8", "replace")
           m = re.search(r'https://storage\.googleapis\.com/antigravity-public/antigravity-hub/([0-9]+\.[0-9]+\.[0-9]+)-[^"\' ]+/linux-arm/Antigravity\.tar\.gz', html)
           if not m:
               raise SystemExit("Could not locate Linux ARM64 Antigravity.tar.gz on antigravity.google/download")
-          ver = m.group(1)
+          detected_ver = m.group(1)
           url = m.group(0)
+          forced = os.environ.get("FORCE_VERSION", "").strip().lstrip("vV")
+          ver = forced if forced else detected_ver
+          core_ver = ver.split("-", 1)[0]
+          if core_ver != detected_ver:
+              raise SystemExit(f"force_version core ({core_ver}) does not match current upstream ({detected_ver})")
           print(f"version={ver}")
+          print(f"core_version={core_ver}")
           print(f"url={url}")
           PY
 
@@ -54,7 +62,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y zip unzip curl python3 openjdk-17-jdk
           SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          BT_DIR="$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)"
+          BT_DIR=""
+          for d in $(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -Vr); do
+            if [ -x "$d/aapt" ] && [ -x "$d/d8" ] && [ -x "$d/zipalign" ] && [ -x "$d/apksigner" ]; then
+              BT_DIR="$d"
+              break
+            fi
+          done
+          if [ -z "$BT_DIR" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0"
+            BT_DIR="$SDK_ROOT/build-tools/34.0.0"
+          fi
+          echo "Selected build-tools: $BT_DIR"
           PL_DIR="$(ls -d "$SDK_ROOT"/platforms/android-* | sort -V | tail -n 1)"
           echo "$BT_DIR" >> "$GITHUB_PATH"
           mkdir -p tools
@@ -63,7 +82,7 @@ jobs:
       - name: Fetch upstream Google Antigravity, Termux Android glibc, Debian CA certs, and Termux bootstrap
         if: steps.check_tag.outputs.exists == 'false'
         run: |
-          VER="${{ steps.detect.outputs.version }}"
+          VER="${{ steps.detect.outputs.core_version }}"
           URL="${{ steps.detect.outputs.url }}"
           mkdir -p vendor/antigravity "vendor/extracted/v${VER}" vendor/termux vendor/termux-glibc core/glibc core/certs
           curl -fL --retry 3 -o "vendor/antigravity/Antigravity-${VER}.tar.gz" "$URL"
@@ -159,5 +178,6 @@ jobs:
           VER="${{ steps.detect.outputs.version }}"
           APK="dist/Antigravity-ZR-Android-v${VER}.apk"
           gh release create "v${VER}" "$APK" \
+            --latest \
             --title "Antigravity ZR for Android v${VER}" \
             --notes "Automated build synced with official Google Antigravity v${VER} (Linux ARM64). In-place OTA upgrade keeps all chats, login tokens, and installed packages intact."

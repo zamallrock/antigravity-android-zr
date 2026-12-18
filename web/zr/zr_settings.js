@@ -874,6 +874,9 @@
       '.zr-prog-fill { height: 100%; background: var(--primary, #38BDF8); width: 0%; transition: width 200ms ease; }',
       '#zr-nav-item-app-zr, #zr-sidebar-item-app-zr { cursor: pointer; }',
       '#zr-sidebar-item-app-zr.zr-active { background: var(--sidebar-secondary, rgba(56,189,248,0.16)); }',
+      '#zr-application-screen :is(button, select, input, a):focus-visible, #zr-nav-item-app-zr:focus-visible, #zr-sidebar-item-app-zr:focus-visible { outline: 2px solid #38BDF8 !important; outline-offset: 2px; }',
+      '#zr-application-screen :is(button, select, input):disabled { cursor: not-allowed; }',
+      '@media (prefers-reduced-motion: reduce) { #zr-application-screen, #zr-application-screen * { transition: none !important; animation: none !important; } }',
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -969,7 +972,7 @@
       backBtn.type = 'button';
       backBtn.id = 'zr-app-screen-back';
       backBtn.setAttribute('data-testid', 'zr-app-screen-back');
-      backBtn.className = 'agy-button agy-button-md inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer justify-center bg-transparent text-muted-foreground hover:text-foreground hover:bg-secondary h-8 text-base rounded-lg gap-1.5 px-2.5 border-none';
+      backBtn.className = 'agy-button agy-button-md inline-flex items-center font-medium transition-colors select-none cursor-pointer justify-center bg-transparent text-muted-foreground hover:text-foreground hover:bg-secondary h-8 text-base rounded-lg gap-1.5 px-2.5 border-none';
       var backIcon = makeSvgIcon(SVG_CHEVRON_LEFT, 20);
       var backLbl = document.createElement('span');
       backLbl.id = 'zr-app-screen-back-lbl';
@@ -1075,7 +1078,7 @@
         mobItem.id = 'zr-nav-item-app-zr';
         mobItem.setAttribute('data-testid', 'settings-nav-item-ApplicationZR');
         mobItem.setAttribute('data-no-i18n', '1');
-        mobItem.className = 'flex items-center gap-1.5 group mx-1 px-3 py-2.5 rounded-lg cursor-pointer border-none bg-transparent text-left outline-none transition-colors hover:bg-sidebar-muted';
+        mobItem.className = 'flex items-center gap-1.5 group mx-1 px-3 py-2.5 rounded-lg cursor-pointer border-none bg-transparent text-left transition-colors hover:bg-sidebar-muted';
 
         var lbl = document.createElement('span');
         lbl.id = 'zr-nav-item-app-zr-lbl';
@@ -1125,7 +1128,7 @@
           sideBtn.id = 'zr-sidebar-item-app-zr';
           sideBtn.setAttribute('data-testid', 'settings-nav-item-ApplicationZR');
           sideBtn.setAttribute('data-no-i18n', '1');
-          sideBtn.className = 'flex items-center gap-2 group mx-2 px-2 py-1.5 rounded-lg cursor-pointer border-none bg-transparent text-left outline-none transition-all hover:bg-sidebar-muted';
+          sideBtn.className = 'flex items-center gap-2 group mx-2 px-2 py-1.5 rounded-lg cursor-pointer border-none bg-transparent text-left transition-all hover:bg-sidebar-muted';
 
           var ic = makeSvgIcon(SVG_TUNE, 18, 'text-muted-foreground');
 
@@ -1170,11 +1173,11 @@
   }
 
   // ---- Render All 5 Sections inside #zr-application-settings-anchor (matching Antigravity F1/D1/E1/TH/TZ classes) ----
-  var BTN_SECONDARY = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer justify-center disabled:opacity-50 bg-secondary text-secondary-foreground hover:text-foreground border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
-  var BTN_PRIMARY = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer justify-center disabled:opacity-50 bg-primary text-primary-foreground hover:opacity-90 shadow-sm border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
-  var BTN_DANGER = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none outline-none cursor-pointer justify-center disabled:opacity-50 bg-red-500 hover:bg-red-600 text-white border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
+  var BTN_SECONDARY = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none cursor-pointer justify-center disabled:opacity-50 disabled:cursor-not-allowed bg-secondary text-secondary-foreground hover:text-foreground border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
+  var BTN_PRIMARY = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none cursor-pointer justify-center disabled:opacity-50 disabled:cursor-not-allowed bg-primary text-primary-foreground hover:opacity-90 shadow-sm border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
+  var BTN_DANGER = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none cursor-pointer justify-center disabled:opacity-50 disabled:cursor-not-allowed bg-red-500 hover:bg-red-600 text-white border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
   var ROW_BADGE = 'text-[10px] font-semibold leading-none bg-secondary text-secondary-foreground px-1.5 py-0.5 rounded-full select-none border border-border uppercase shrink-0';
-  var SELECT_CLS = 'zr-select px-3 py-1.5 rounded-lg text-sm font-medium bg-secondary text-secondary-foreground border border-border cursor-pointer outline-none shrink-0';
+  var SELECT_CLS = 'zr-select px-3 py-1.5 rounded-lg text-sm font-medium bg-secondary text-secondary-foreground border border-border cursor-pointer disabled:cursor-not-allowed shrink-0';
 
   function makeSectionShell(secId, h3Id) {
     var sec = el('div', 'space-y-2');
@@ -1721,6 +1724,12 @@
       if (appScreenOpen) {
         var anchor = document.getElementById('zr-application-settings-anchor');
         if (anchor) renderUpdatesSection(anchor);
+      }
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && appScreenOpen) {
+        closeApplicationScreen();
+        ev.stopPropagation();
       }
     });
   }

@@ -1,3 +1,7 @@
+# Local agent progress checkpoints (kept on device only)
+PROGRESS.md
+STATE.json
+
 # Build inputs & binaries (fetched automatically by CI / build scripts)
 vendor/
 tools/

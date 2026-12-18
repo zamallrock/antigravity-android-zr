@@ -226,7 +226,7 @@ public final class ZrAndroidBridge {
                             int n;
                             while ((n = zis.read(buf)) != -1) bos.write(buf, 0, n);
                         }
-                        if (name.contains("/bin/") || name.endsWith(".sh")) {
+                        if (name.startsWith("bin/") || name.contains("/bin/") || name.endsWith(".sh")) {
                             try {
                                 Os.chmod(out.getAbsolutePath(), 0755);
                             } catch (Throwable ignored) {

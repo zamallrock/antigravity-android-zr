@@ -237,6 +237,22 @@
         return liveRes;
       }
 
+      if (url.indexOf('/GetMarketplaceCustomization') >= 0 && init && typeof init.body === 'string') {
+        try {
+          var detReq = JSON.parse(init.body);
+          var detId = detReq && detReq.id ? String(detReq.id) : '';
+          var detCat = await loadZrCatalog();
+          var detList = (detCat && detCat.search && detCat.search.customizations) || [];
+          var detHit = detList.find(function (x) { return x.id === detId; });
+          if (detHit) {
+            return new Response(JSON.stringify({ customization: detHit }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+        } catch (_) {}
+      }
+
       if (url.indexOf('/InstallCustomization') >= 0 && init && typeof init.body === 'string') {
         try {
           var reqJson = JSON.parse(init.body);

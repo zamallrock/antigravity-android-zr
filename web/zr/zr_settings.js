@@ -155,6 +155,7 @@
       pwrStopExit: 'Stop & Exit',
       idle0: 'Never',
       idle5: '5 minutes',
+      idle10: '10 minutes',
       idle15: '15 minutes',
       idle30: '30 minutes',
       idle60: '1 hour',
@@ -206,6 +207,7 @@
       pwrStopExit: 'Hentikan & Keluar',
       idle0: 'Jangan Pernah',
       idle5: '5 menit',
+      idle10: '10 menit',
       idle15: '15 menit',
       idle30: '30 menit',
       idle60: '1 jam',
@@ -257,6 +259,7 @@
       pwrStopExit: 'Detener y salir',
       idle0: 'Nunca',
       idle5: '5 minutos',
+      idle10: '10 minutos',
       idle15: '15 minutos',
       idle30: '30 minutos',
       idle60: '1 hora',
@@ -308,6 +311,7 @@
       pwrStopExit: 'Остановить и выйти',
       idle0: 'Никогда',
       idle5: '5 минут',
+      idle10: '10 минут',
       idle15: '15 минут',
       idle30: '30 минут',
       idle60: '1 час',
@@ -359,6 +363,7 @@
       pwrStopExit: 'إيقاف وخروج',
       idle0: 'أبداً',
       idle5: '5 دقائق',
+      idle10: '10 دقائق',
       idle15: '15 دقيقة',
       idle30: '30 دقيقة',
       idle60: 'ساعة واحدة',
@@ -410,6 +415,7 @@
       pwrStopExit: '停止并退出',
       idle0: '从不',
       idle5: '5 分钟',
+      idle10: '10 分钟',
       idle15: '15 分钟',
       idle30: '30 分钟',
       idle60: '1 小时',
@@ -461,6 +467,7 @@
       pwrStopExit: '停止並結束',
       idle0: '永不',
       idle5: '5 分鐘',
+      idle10: '10 分鐘',
       idle15: '15 分鐘',
       idle30: '30 分鐘',
       idle60: '1 小時',
@@ -1536,12 +1543,12 @@
           return {
             keepAwakeAlways: !!o.keepAwakeAlways,
             stopOnSwipe: !!o.stopOnSwipe,
-            idleTimeoutMinutes: typeof o.idleTimeoutMinutes === 'number' ? o.idleTimeoutMinutes : 15,
+            idleTimeoutMinutes: typeof o.idleTimeoutMinutes === 'number' ? o.idleTimeoutMinutes : 10,
           };
         }
       }
     } catch (_) {}
-    return { keepAwakeAlways: false, stopOnSwipe: false, idleTimeoutMinutes: 15 };
+    return { keepAwakeAlways: false, stopOnSwipe: false, idleTimeoutMinutes: 10 };
   }
 
   function writePowerState(next) {
@@ -1562,7 +1569,7 @@
       var sel = el('select', SELECT_CLS);
       sel.id = 'zr-pwr-idle-select';
       sel.setAttribute('data-testid', 'zr-idle-timeout-select');
-      [0, 5, 15, 30, 60].forEach(function (m) {
+      [0, 5, 10, 15, 30, 60].forEach(function (m) {
         var o = document.createElement('option');
         o.value = String(m);
         o.id = 'zr-pwr-idle-opt-' + m;
@@ -1619,6 +1626,7 @@
     setTextIfChanged(document.getElementById('zr-pwr-idle-desc'), tCopy('pwrIdleDesc'));
     setTextIfChanged(document.getElementById('zr-pwr-idle-opt-0'), tCopy('idle0'));
     setTextIfChanged(document.getElementById('zr-pwr-idle-opt-5'), tCopy('idle5'));
+    setTextIfChanged(document.getElementById('zr-pwr-idle-opt-10'), tCopy('idle10'));
     setTextIfChanged(document.getElementById('zr-pwr-idle-opt-15'), tCopy('idle15'));
     setTextIfChanged(document.getElementById('zr-pwr-idle-opt-30'), tCopy('idle30'));
     setTextIfChanged(document.getElementById('zr-pwr-idle-opt-60'), tCopy('idle60'));

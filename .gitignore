@@ -5,7 +5,7 @@ STATE.json
 # Build inputs & binaries (fetched automatically by CI / build scripts)
 vendor/
 tools/
-core/
+/core/
 dist/
 .local-secrets/
 *.keystore

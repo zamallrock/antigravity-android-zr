@@ -79,38 +79,49 @@ Conversations started without a project folder run inside `files/` and are saved
 
 ## Building
 
-The build script runs on Android (inside a Termux-style shell) or on Linux. Upstream binaries are not stored in this repository; place them under `vendor/` and `core/` first (see `.github/workflows/auto-release.yml` for the exact download steps).
+`build.sh` runs on Android (Termux-style shell) or Linux. Upstream binaries are not stored in this repository; place them under `vendor/` and `core/` first (see `.github/workflows/auto-release.yml` for the exact download steps).
+
+**Required tools:** `aapt`, `javac`, `java`, `d8`, `zipalign`, `apksigner`, `zip`, `unzip`, `python3`, `sha256sum`, `keytool`, and `tools/android.jar`.
 
 ```bash
-# Older version, useful for testing OTA updates
-bash build.sh --version 2.41.1
+# Build latest version from config/app.env
+bash build.sh
 
-# Latest upstream
+# Build a specific version
+bash build.sh --version 2.41.1
 bash build.sh --version 2.42.0
 
-# Revision of the same upstream version (versionCode 2420003)
+# Build a revision of the same upstream version (versionCode 2420003)
 bash build.sh --version 2.42.0-zr3
 ```
 
-The signed APK is written to `dist/`. `build.sh` patches `language_server` with `patches/patch_runner.py`, which finds Go function bounds from `pclntab` at build time instead of using fixed offsets, and stops the build if any patch fails to verify.
+The signed APK (`v2+v3`) is written to `dist/`. During the build, `patches/patch_runner.py` resolves Go function bounds dynamically from `pclntab` (no fixed offsets) and aborts if any patch fails verification.
 
-### Automatic releases
-`auto-release.yml` runs every day at 04:00 UTC and can be started by hand from the Actions tab. It reads the latest Linux ARM64 version from `antigravity.google/download`. If no release exists for that version yet, it downloads the upstream files, builds and signs the APK with the keystore stored in repository secrets, and publishes a new release.
+### Automatic releases (GitHub Actions)
+
+`.github/workflows/auto-release.yml` runs daily at `04:00 UTC` and can also be triggered manually from the **Actions** tab:
+
+1. Checks `antigravity.google/download` for the latest Linux ARM64 version.
+2. Skips if a GitHub Release for that version already exists.
+3. Downloads upstream Antigravity, Termux bootstrap, Android-compatible `glibc`, and CA certificates.
+4. Builds, signs with the keystore from repository secrets (`ZR_KEYSTORE_B64`, `ZR_KEY_ALIAS`, `ZR_KEY_PASS`), and publishes a new release.
 
 ## Project layout
 
-```text
-app/src/main/java/com/agy/zr/
-  backup/     Backup and restore
-  bridge/     JavaScript bridge, plugin installer
-  core/       Engine supervisor, foreground service, power settings
-  runtime/    Asset unpacking, Bionic bootstrap, paths
-  ui/         WebView activity, splash, local asset server
-  update/     GitHub Releases OTA
-web/zr/       bridge.js and zr_settings.js injected into the Web UI
-patches/      Build-time patcher for language_server
-env/          Termux bootstrap rewriter (com.termux -> com.agy.zr)
-```
+| Path | Purpose |
+| :--- | :--- |
+| `app/src/main/java/com/agy/zr/backup/` | Selective backup and restore (`Download/`) |
+| `app/src/main/java/com/agy/zr/bridge/` | JavaScript bridge and atomic Marketplace plugin installer |
+| `app/src/main/java/com/agy/zr/core/` | Engine supervisor, foreground service, power & RAM limits |
+| `app/src/main/java/com/agy/zr/runtime/` | Asset verification, Bionic bootstrap unpacker, sandbox paths |
+| `app/src/main/java/com/agy/zr/ui/` | WebView host, splash overlay, local asset server |
+| `app/src/main/java/com/agy/zr/update/` | GitHub Releases OTA checker and APK installer provider |
+| `app/src/main/res/` | Adaptive launcher icons, splash logo, notification icon |
+| `web/zr/` | Injected `bridge.js` and `zr_settings.js` (Application ZR UI) |
+| `patches/` | Fail-closed AOT binary patcher for `language_server` |
+| `env/` | Termux bootstrap prefix rewriter (`com.termux` -> `com.agy.zr`) |
+| `config/app.env` | App metadata, package ID, port, and catalog URL |
+| `.github/workflows/` | Automated daily build and release workflow |
 
 ## License
 

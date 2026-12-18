@@ -26,11 +26,13 @@ import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -45,6 +47,8 @@ public final class ZrAndroidBridge {
     private final String nativeBindingName = "__zrNative_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     private final String authToken = UUID.randomUUID().toString();
     private final RuntimePaths paths;
+    private volatile String cachedCatalogJson = null;
+    private volatile long cachedCatalogAtMs = 0L;
 
     public ZrAndroidBridge(MainActivity activity) {
         this.activity = activity;
@@ -241,10 +245,45 @@ public final class ZrAndroidBridge {
             JSONObject ok = new JSONObject();
             ok.put("success", true);
             ok.put("message", "Installed " + pluginName);
+            ok.put("installDir", targetDir.getAbsolutePath());
             return ok.toString();
         } catch (Throwable t) {
             Log.e(TAG, "Plugin install failed: " + t.getMessage(), t);
             return "{\"success\":false,\"message\":" + JSONObject.quote(String.valueOf(t.getMessage())) + "}";
+        }
+    }
+
+    @JavascriptInterface
+    public String fetchPluginsCatalogJson(String token) {
+        if (!isAuthorized(token)) return "";
+        long now = System.currentTimeMillis();
+        String cached = cachedCatalogJson;
+        if (cached != null && !cached.isEmpty() && (now - cachedCatalogAtMs) < 300_000L) {
+            return cached;
+        }
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(BuildConfig.PLUGINS_CATALOG_URL).openConnection();
+            conn.setConnectTimeout(10_000);
+            conn.setReadTimeout(15_000);
+            conn.setRequestProperty("User-Agent", "Antigravity-ZR/" + BuildConfig.VERSION_NAME);
+            try {
+                if (conn.getResponseCode() != 200) return cached != null ? cached : "";
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+                    String body = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                    cachedCatalogJson = body;
+                    cachedCatalogAtMs = now;
+                    return body;
+                }
+            } finally {
+                conn.disconnect();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "fetchPluginsCatalogJson failed: " + t.getMessage());
+            return cached != null ? cached : "";
         }
     }
 

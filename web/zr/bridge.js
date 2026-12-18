@@ -185,7 +185,9 @@
     },
   });
 
-  // Load ZR Android plugins catalog from GitHub for live Marketplace fusion.
+  var origFetch = window.fetch ? window.fetch.bind(window) : null;
+
+  // Load ZR Android plugins catalog from native bridge (no CORS) or GitHub raw fallback.
   function loadZrCatalog() {
     if (catalogPromise) return catalogPromise;
     var url =
@@ -193,45 +195,282 @@
       'https://raw.githubusercontent.com/zamallrock/antigravity-android-zr-plugins/main/catalog.json';
     catalogPromise = (async function () {
       try {
-        var ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        var tid = ac ? setTimeout(function () { ac.abort(); }, 3500) : null;
-        var res = await origFetch(url, ac ? { signal: ac.signal } : undefined);
-        if (tid) clearTimeout(tid);
-        if (res && res.ok) return await res.json();
+        if (window.Android && typeof window.Android.fetchPluginsCatalogJson === 'function') {
+          var nativeRaw = window.Android.fetchPluginsCatalogJson();
+          if (nativeRaw && nativeRaw.trim().charAt(0) === '{') {
+            var nativeParsed = JSON.parse(nativeRaw);
+            if (nativeParsed && nativeParsed.search) return nativeParsed;
+          }
+        }
       } catch (_) {}
+      try {
+        if (origFetch) {
+          var ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          var tid = ac ? setTimeout(function () { ac.abort(); }, 6000) : null;
+          var res = await origFetch(url, ac ? { signal: ac.signal } : undefined);
+          if (tid) clearTimeout(tid);
+          if (res && res.ok) {
+            var parsed = await res.json();
+            if (parsed && parsed.search) return parsed;
+          }
+        }
+      } catch (_) {}
+      // Allow retry on next Marketplace open if initial fetch failed while offline.
+      catalogPromise = null;
       return { search: { customizations: [], groups: [] }, details: {} };
     })();
     return catalogPromise;
   }
 
-  // Intercept ConnectRPC JSON Marketplace calls without patching upstream main.js.
-  var origFetch = window.fetch ? window.fetch.bind(window) : null;
+  function mergeMarketplaceSearch(body, cat, query, groupId) {
+    var out = body && typeof body === 'object' ? Object.assign({}, body) : {};
+    var zrAll = (cat && cat.search && cat.search.customizations) || [];
+    var zrGroupsAll = (cat && cat.search && cat.search.groups) || [];
+    if (zrAll.length === 0) return out;
+
+    var q = String(query || '').trim().toLowerCase();
+    var g = String(groupId || '').trim();
+    var zrGroupIds = new Set(zrGroupsAll.map(function (gr) { return gr.id; }));
+
+    if (g && !zrGroupIds.has(g)) {
+      return out;
+    }
+
+    var matched = q
+      ? zrAll.filter(function (item) {
+          var hay = ((item.id || '') + ' ' + (item.displayName || '') + ' ' + (item.description || '')).toLowerCase();
+          return hay.indexOf(q) >= 0;
+        })
+      : zrAll.slice();
+
+    if (g && zrGroupIds.has(g)) {
+      var targetGrp = zrGroupsAll.find(function (gr) { return gr.id === g; });
+      var allowed = new Set((targetGrp && targetGrp.memberIds) || []);
+      var filtered = matched.filter(function (item) { return allowed.has(item.id); });
+      out.customizations = filtered;
+      out.groups = targetGrp
+        ? [Object.assign({}, targetGrp, { memberIds: filtered.map(function (x) { return x.id; }) })]
+        : [];
+      out.nextPageToken = '';
+      return out;
+    }
+
+    if (matched.length === 0) return out;
+
+    var seen = new Set(matched.map(function (x) { return x.id; }));
+    var liveItems = (out.customizations || []).filter(function (x) { return !seen.has(x.id); });
+    out.customizations = matched.concat(liveItems);
+
+    if (!q) {
+      var gSeen = new Set(zrGroupsAll.map(function (gr) { return gr.id; }));
+      var liveGroups = (out.groups || []).filter(function (gr) { return !gSeen.has(gr.id); });
+      out.groups = zrGroupsAll.concat(liveGroups);
+    }
+    return out;
+  }
+
+  async function findZrCustomization(id) {
+    if (!id) return null;
+    var cat = await loadZrCatalog();
+    var list = (cat && cat.search && cat.search.customizations) || [];
+    return list.find(function (x) { return x.id === id; }) || null;
+  }
+
+  async function runZrInstall(id) {
+    var hit = await findZrCustomization(id);
+    if (!hit || !window.Android || typeof window.Android.installMarketplacePlugin !== 'function') {
+      return null;
+    }
+    var pname = String(id).split('/').pop();
+    var archiveUrl = (hit.source && hit.source.archive && hit.source.archive.url) || '';
+    var rawOut = window.Android.installMarketplacePlugin(pname, archiveUrl);
+    try {
+      return JSON.parse(rawOut);
+    } catch (_) {
+      return { success: false, message: 'Invalid installer response' };
+    }
+  }
+
+  // Intercept ConnectRPC over /connect-websocket (primary transport in Antigravity Web UI).
+  var OrigWebSocket = window.WebSocket;
+  if (typeof OrigWebSocket === 'function') {
+    var ZrWebSocket = function (url, protocols) {
+      var ws = protocols !== undefined ? new OrigWebSocket(url, protocols) : new OrigWebSocket(url);
+      var urlStr = String(url || '');
+      if (urlStr.indexOf('/connect-websocket') < 0) {
+        return ws;
+      }
+
+      var pendingSearch = new Map();
+      var userOnMessage = null;
+      var origSend = ws.send.bind(ws);
+
+      function emitSynthetic(frameObj) {
+        var dataStr = JSON.stringify(frameObj);
+        if (typeof userOnMessage === 'function') {
+          try {
+            userOnMessage.call(ws, { data: dataStr, type: 'message', target: ws });
+          } catch (_) {}
+        }
+      }
+
+      Object.defineProperty(ws, 'onmessage', {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+          return userOnMessage;
+        },
+        set: function (handler) {
+          userOnMessage = typeof handler === 'function' ? handler : null;
+        },
+      });
+
+      ws.addEventListener('message', function (ev) {
+        if (!userOnMessage) return;
+        var parsed = null;
+        if (ev && typeof ev.data === 'string') {
+          try {
+            parsed = JSON.parse(ev.data);
+          } catch (_) {}
+        }
+        if (!parsed || !parsed.streamId || !pendingSearch.has(parsed.streamId)) {
+          userOnMessage.call(ws, ev);
+          return;
+        }
+
+        var st = pendingSearch.get(parsed.streamId);
+        if (parsed.type === 'data') {
+          st.dataPayload = parsed.payload || {};
+          return;
+        }
+        if (parsed.type === 'end') {
+          pendingSearch.delete(parsed.streamId);
+          if (parsed.statusCode && parsed.statusCode !== 0 && !st.dataPayload) {
+            userOnMessage.call(ws, ev);
+            return;
+          }
+          loadZrCatalog()
+            .then(function (cat) {
+              var merged = mergeMarketplaceSearch(st.dataPayload || {}, cat, st.query, st.groupId);
+              emitSynthetic({ streamId: parsed.streamId, type: 'data', payload: merged });
+              emitSynthetic(parsed);
+            })
+            .catch(function () {
+              if (st.dataPayload) {
+                emitSynthetic({ streamId: parsed.streamId, type: 'data', payload: st.dataPayload });
+              }
+              emitSynthetic(parsed);
+            });
+          return;
+        }
+        userOnMessage.call(ws, ev);
+      });
+
+      ws.send = function (data) {
+        if (typeof data === 'string') {
+          try {
+            var frame = JSON.parse(data);
+            if (frame && frame.type === 'start' && typeof frame.procedure === 'string' && frame.streamId) {
+              var proc = frame.procedure;
+              var pl = frame.payload || {};
+
+              if (proc.endsWith('/SearchMarketplace')) {
+                var gid = String(pl.groupId || '');
+                if (gid === 'built-for-android-zr') {
+                  loadZrCatalog().then(function (cat) {
+                    var merged = mergeMarketplaceSearch({}, cat, pl.query || '', gid);
+                    emitSynthetic({ streamId: frame.streamId, type: 'data', payload: merged });
+                    emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
+                  });
+                  return;
+                }
+                pendingSearch.set(frame.streamId, {
+                  query: pl.query || '',
+                  groupId: gid,
+                  dataPayload: null,
+                });
+                return origSend(data);
+              }
+
+              if (proc.endsWith('/GetMarketplaceCustomization') && pl.id && String(pl.id).indexOf('antigravity-android-zr/') === 0) {
+                findZrCustomization(String(pl.id)).then(function (hit) {
+                  if (hit) {
+                    emitSynthetic({ streamId: frame.streamId, type: 'data', payload: { customization: hit } });
+                    emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
+                  } else {
+                    emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 5, error: 'Plugin not found' });
+                  }
+                });
+                return;
+              }
+
+              if (proc.endsWith('/InstallCustomization') && pl.id && String(pl.id).indexOf('antigravity-android-zr/') === 0) {
+                setTimeout(function () {
+                  runZrInstall(String(pl.id))
+                    .then(function (res) {
+                      emitSynthetic({
+                        streamId: frame.streamId,
+                        type: 'data',
+                        payload: res || { success: false, message: 'Install bridge unavailable' },
+                      });
+                      emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
+                    })
+                    .catch(function (err) {
+                      emitSynthetic({
+                        streamId: frame.streamId,
+                        type: 'data',
+                        payload: { success: false, message: String(err || 'Install failed') },
+                      });
+                      emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
+                    });
+                }, 0);
+                return;
+              }
+            }
+          } catch (_) {}
+        }
+        return origSend(data);
+      };
+
+      return ws;
+    };
+    ZrWebSocket.prototype = OrigWebSocket.prototype;
+    ZrWebSocket.CONNECTING = OrigWebSocket.CONNECTING;
+    ZrWebSocket.OPEN = OrigWebSocket.OPEN;
+    ZrWebSocket.CLOSING = OrigWebSocket.CLOSING;
+    ZrWebSocket.CLOSED = OrigWebSocket.CLOSED;
+    window.WebSocket = ZrWebSocket;
+  }
+
+  // Intercept HTTP ConnectRPC JSON Marketplace calls (fallback when WebSocket is disabled).
   if (origFetch) {
     window.fetch = async function (input, init) {
       var url = typeof input === 'string' ? input : input && input.url ? input.url : '';
       if (url.indexOf('/SearchMarketplace') >= 0) {
+        var reqObj = {};
+        if (init && typeof init.body === 'string') {
+          try { reqObj = JSON.parse(init.body); } catch (_) {}
+        }
         var catP = loadZrCatalog();
+        if (reqObj.groupId === 'built-for-android-zr') {
+          var catOnly = await catP;
+          return new Response(JSON.stringify(mergeMarketplaceSearch({}, catOnly, reqObj.query || '', reqObj.groupId)), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
         var liveRes = await origFetch(input, init);
         try {
           var ct = liveRes.headers.get('content-type') || '';
           if (liveRes.ok && ct.indexOf('application/json') >= 0) {
             var body = await liveRes.clone().json();
             var cat = await catP;
-            var zrItems = (cat && cat.search && cat.search.customizations) || [];
-            var zrGroups = (cat && cat.search && cat.search.groups) || [];
-            if (zrItems.length > 0) {
-              var seen = new Set(zrItems.map(function (x) { return x.id; }));
-              var liveItems = (body.customizations || []).filter(function (x) { return !seen.has(x.id); });
-              body.customizations = zrItems.concat(liveItems);
-              var gSeen = new Set(zrGroups.map(function (g) { return g.id; }));
-              var liveGroups = (body.groups || []).filter(function (g) { return !gSeen.has(g.id); });
-              body.groups = zrGroups.concat(liveGroups);
-              return new Response(JSON.stringify(body), {
-                status: liveRes.status,
-                statusText: liveRes.statusText,
-                headers: liveRes.headers,
-              });
-            }
+            var merged = mergeMarketplaceSearch(body, cat, reqObj.query || '', reqObj.groupId || '');
+            return new Response(JSON.stringify(merged), {
+              status: liveRes.status,
+              statusText: liveRes.statusText,
+              headers: liveRes.headers,
+            });
           }
         } catch (_) {}
         return liveRes;
@@ -241,9 +480,7 @@
         try {
           var detReq = JSON.parse(init.body);
           var detId = detReq && detReq.id ? String(detReq.id) : '';
-          var detCat = await loadZrCatalog();
-          var detList = (detCat && detCat.search && detCat.search.customizations) || [];
-          var detHit = detList.find(function (x) { return x.id === detId; });
+          var detHit = await findZrCustomization(detId);
           if (detHit) {
             return new Response(JSON.stringify({ customization: detHit }), {
               status: 200,
@@ -257,14 +494,9 @@
         try {
           var reqJson = JSON.parse(init.body);
           var id = reqJson && reqJson.id ? String(reqJson.id) : '';
-          var cat2 = await loadZrCatalog();
-          var zrList = (cat2 && cat2.search && cat2.search.customizations) || [];
-          var hit = zrList.find(function (x) { return x.id === id; });
-          if (hit && window.Android && typeof window.Android.installMarketplacePlugin === 'function') {
-            var pname = id.split('/').pop();
-            var archiveUrl = (hit.source && hit.source.archive && hit.source.archive.url) || '';
-            var rawOut = window.Android.installMarketplacePlugin(pname, archiveUrl);
-            return new Response(rawOut, {
+          var instRes = await runZrInstall(id);
+          if (instRes) {
+            return new Response(JSON.stringify(instRes), {
               status: 200,
               headers: { 'Content-Type': 'application/json' },
             });
@@ -275,6 +507,9 @@
       return origFetch(input, init);
     };
   }
+
+  // Pre-warm ZR plugins catalog on page load so Marketplace opens with zero extra latency.
+  setTimeout(function () { loadZrCatalog(); }, 1500);
 
   // Mobile UX: remove 300ms tap delay and track soft-keyboard viewport height.
   function installMobileErgonomics() {

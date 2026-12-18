@@ -27,13 +27,22 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-# Compute deterministic monotonic versionCode from semver (e.g. 2.41.1 -> 2410100, 2.42.0 -> 2420000).
+# Compute deterministic monotonic versionCode from semver + optional -zrN suffix
+# (e.g. 2.41.1 -> 2410100, 2.42.0 -> 2420000, 2.42.0-zr2 -> 2420002).
 VERSION_NAME="$TARGET_VERSION"
-CORE_VERSION="$TARGET_VERSION"
+CORE_BASE_VERSION="${TARGET_VERSION%%-*}"
+CORE_VERSION="$CORE_BASE_VERSION"
 VERSION_CODE="$(python3 -c '
-v = "'"$TARGET_VERSION"'".lstrip("v").split("-")[0]
-parts = [int(x) for x in (v.split(".") + ["0","0","0"])[:3]]
-print(parts[0]*1000000 + parts[1]*10000 + parts[2]*100)
+import re
+raw = "'"$TARGET_VERSION"'".lstrip("v")
+base = raw.split("-")[0]
+rev = 0
+if "-" in raw:
+    m = re.search(r"(\d+)", raw.split("-", 1)[1])
+    if m:
+        rev = min(int(m.group(1)), 99)
+parts = [int(x) for x in (base.split(".") + ["0","0","0"])[:3]]
+print(parts[0]*1000000 + parts[1]*10000 + parts[2]*100 + rev)
 ')"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing required tool: $1" >&2; exit 1; }; }
@@ -44,7 +53,7 @@ done
 ANDROID_JAR="$SCRIPT_DIR/tools/android.jar"
 [ -f "$ANDROID_JAR" ] || { echo "Missing $ANDROID_JAR" >&2; exit 1; }
 
-EXTRACTED_DIR="$SCRIPT_DIR/vendor/extracted/v${TARGET_VERSION}"
+EXTRACTED_DIR="$SCRIPT_DIR/vendor/extracted/v${CORE_BASE_VERSION}"
 RAW_CORE="$EXTRACTED_DIR/Antigravity-arm64/resources/bin/language_server"
 WEB_OFFICIAL="$EXTRACTED_DIR/web_official"
 [ -f "$RAW_CORE" ] || { echo "Missing official core for v${TARGET_VERSION}: $RAW_CORE" >&2; exit 1; }

@@ -51,6 +51,7 @@ public final class AppHtmlInjector {
             sb.append("exportBackup:function(){return _nb.exportBackup(_bt);},");
             sb.append("requestRestoreBackup:function(){return _nb.requestRestoreBackup(_bt);},");
             sb.append("installMarketplacePlugin:function(n,u){return _nb.installMarketplacePlugin(_bt,String(n||''),String(u||''));},");
+            sb.append("fetchPluginsCatalogJson:function(){return _nb.fetchPluginsCatalogJson(_bt);},");
             sb.append("getConfigJson:function(){return _nb.getConfigJson(_bt);}");
             sb.append("});");
             sb.append("try{Object.defineProperty(window,'Android',{value:_api,writable:false,configurable:false});}catch(_e2){window.Android=_api;}");
@@ -65,7 +66,7 @@ public final class AppHtmlInjector {
             sb.append("openSystemPreferences:function(){try{if(window.Android)window.Android.openAppSettings();}catch(e){}return Promise.resolve();}");
             sb.append("};");
             sb.append("})();</script>");
-            sb.append("<script defer src=\"/zr/bridge.js\"></script>");
+            sb.append("<script src=\"/zr/bridge.js\"></script>");
 
             int head = html.indexOf("<head>");
             if (head >= 0) {

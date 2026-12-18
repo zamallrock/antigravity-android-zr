@@ -27,7 +27,11 @@ jobs:
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os, re, urllib.request
-          html = urllib.request.urlopen("https://antigravity.google/download", timeout=30).read().decode("utf-8", "replace")
+          req = urllib.request.Request(
+              "https://antigravity.google/download",
+              headers={"User-Agent": "curl/8.0"},
+          )
+          html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
           m = re.search(r'https://storage\.googleapis\.com/antigravity-public/antigravity-hub/([0-9]+\.[0-9]+\.[0-9]+)-[^"\' ]+/linux-arm/Antigravity\.tar\.gz', html)
           if not m:
               raise SystemExit("Could not locate Linux ARM64 Antigravity.tar.gz on antigravity.google/download")
@@ -70,47 +74,78 @@ jobs:
             fi
           done
           if [ -z "$BT_DIR" ]; then
-            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0"
+            (yes || true) | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0"
             BT_DIR="$SDK_ROOT/build-tools/34.0.0"
           fi
+          for tool in aapt d8 zipalign apksigner; do
+            test -x "$BT_DIR/$tool" || { echo "Missing required tool: $BT_DIR/$tool" >&2; exit 1; }
+          done
           echo "Selected build-tools: $BT_DIR"
           PL_DIR="$(ls -d "$SDK_ROOT"/platforms/android-* | sort -V | tail -n 1)"
+          test -f "$PL_DIR/android.jar" || { echo "Missing android.jar in $PL_DIR" >&2; exit 1; }
           echo "$BT_DIR" >> "$GITHUB_PATH"
           mkdir -p tools
           cp "$PL_DIR/android.jar" tools/android.jar
 
       - name: Fetch upstream Google Antigravity, Termux Android glibc, Debian CA certs, and Termux bootstrap
         if: steps.check_tag.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VER="${{ steps.detect.outputs.core_version }}"
           URL="${{ steps.detect.outputs.url }}"
           mkdir -p vendor/antigravity "vendor/extracted/v${VER}" vendor/termux vendor/termux-glibc core/glibc core/certs
-          curl -fL --retry 3 -o "vendor/antigravity/Antigravity-${VER}.tar.gz" "$URL"
+          curl -fL --retry 3 --retry-delay 3 -o "vendor/antigravity/Antigravity-${VER}.tar.gz" "$URL"
           tar -xzf "vendor/antigravity/Antigravity-${VER}.tar.gz" -C "vendor/extracted/v${VER}" "Antigravity-arm64/resources"
           python3 - "$VER" <<'PY'
-          import io, os, shutil, struct, sys, tarfile, urllib.request, zipfile
+          import io, os, struct, sys, zipfile
           ver = sys.argv[1]
           ls_path = f"vendor/extracted/v{ver}/Antigravity-arm64/resources/bin/language_server"
+          if not os.path.isfile(ls_path):
+              raise SystemExit(f"Missing language_server at {ls_path}")
           with open(ls_path, "rb") as f:
               data = f.read()
           pos = data.find(b"compiled_tailwind.css")
-          cd_pos = data.find(b"compiled_tailwind.css", pos + 1)
-          eocd = data.find(b"PK\x05\x06", cd_pos)
+          cd_pos = data.find(b"compiled_tailwind.css", pos + 1) if pos >= 0 else -1
+          eocd = data.find(b"PK\x05\x06", cd_pos) if cd_pos >= 0 else -1
+          if pos < 0 or cd_pos < 0 or eocd < 0:
+              raise SystemExit("Embedded official web bundle markers not found in language_server")
           cd_size, cd_off = struct.unpack_from("<II", data, eocd + 12)
           zip_start = (eocd - cd_size) - cd_off
           clen = struct.unpack_from("<H", data, eocd + 20)[0]
+          out_dir = f"vendor/extracted/v{ver}/web_official"
           with zipfile.ZipFile(io.BytesIO(data[zip_start:eocd + 22 + clen])) as zf:
-              zf.extractall(f"vendor/extracted/v{ver}/web_official")
-          print("Extracted official web bundle")
+              zf.extractall(out_dir)
+          if not os.path.isfile(os.path.join(out_dir, "index.html")):
+              raise SystemExit("Extracted official web bundle is missing index.html")
+          print("Extracted and verified official web bundle")
           PY
-          # Termux bootstrap
-          BOOT_URL="$(curl -fsSL https://api.github.com/repos/termux/termux-packages/releases/latest | python3 -c 'import json,sys; print(next(a["browser_download_url"] for a in json.load(sys.stdin)["assets"] if "aarch64" in a["name"]))')"
-          curl -fL --retry 3 -o vendor/termux/bootstrap-aarch64.zip "$BOOT_URL"
-          # Termux Android-compatible glibc
+          # Termux bootstrap (authenticated GitHub API call to avoid shared-runner rate limits)
+          BOOT_URL="$(curl -fsSL --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" https://api.github.com/repos/termux/termux-packages/releases/latest | python3 -c 'import json,sys; print(next(a["browser_download_url"] for a in json.load(sys.stdin)["assets"] if "aarch64" in a["name"]))')"
+          test -n "$BOOT_URL" || { echo "Failed to resolve Termux aarch64 bootstrap URL" >&2; exit 1; }
+          curl -fL --retry 3 --retry-delay 3 -o vendor/termux/bootstrap-aarch64.zip "$BOOT_URL"
+          # Termux Android-compatible glibc (custom User-Agent + Cloudflare mirror fallback)
           python3 - <<'PY'
           import io, os, shutil, tarfile, urllib.request
-          base = "https://packages.termux.dev/apt/termux-glibc/"
-          txt = urllib.request.urlopen(base + "dists/glibc/stable/binary-aarch64/Packages", timeout=30).read().decode("utf-8", "replace")
+          bases = [
+              "https://packages-cf.termux.dev/apt/termux-glibc/",
+              "https://packages.termux.dev/apt/termux-glibc/",
+          ]
+          base, txt = None, None
+          last_err = None
+          for cand in bases:
+              try:
+                  req = urllib.request.Request(
+                      cand + "dists/glibc/stable/binary-aarch64/Packages",
+                      headers={"User-Agent": "curl/8.0"},
+                  )
+                  txt = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+                  base = cand
+                  break
+              except Exception as e:
+                  last_err = e
+          if not base or not txt:
+              raise SystemExit(f"Failed fetching termux-glibc index: {last_err}")
           found, cur = {}, {}
           for line in txt.splitlines() + [""]:
               if not line:
@@ -120,7 +155,14 @@ jobs:
               elif ": " in line:
                   k, v = line.split(": ", 1)
                   cur[k] = v
-          want = {"ld-linux-aarch64.so.1","libc.so.6","libm.so.6","libdl.so.2","libpthread.so.0","librt.so.1","libresolv.so.2","libnss_dns.so.2","libnss_files.so.2","libgcc_s.so.1"}
+          for req_pkg in ("glibc", "gcc-libs-glibc"):
+              if req_pkg not in found:
+                  raise SystemExit(f"Missing {req_pkg} in termux-glibc Packages index")
+          want = {
+              "ld-linux-aarch64.so.1", "libc.so.6", "libm.so.6", "libdl.so.2",
+              "libpthread.so.0", "librt.so.1", "libresolv.so.2",
+              "libnss_dns.so.2", "libnss_files.so.2", "libgcc_s.so.1",
+          }
           def deb_data(path):
               with open(path, "rb") as f:
                   assert f.read(8) == b"!<arch>\n"
@@ -132,9 +174,11 @@ jobs:
                       b = f.read(sz)
                       if sz % 2: f.read(1)
                       if nm.startswith("data.tar"): return b
+              raise SystemExit(f"data.tar not found in {path}")
           for p in ("glibc", "gcc-libs-glibc"):
               dp = f"vendor/termux-glibc/{p}.deb"
-              with urllib.request.urlopen(base + found[p], timeout=60) as r, open(dp, "wb") as o:
+              req = urllib.request.Request(base + found[p], headers={"User-Agent": "curl/8.0"})
+              with urllib.request.urlopen(req, timeout=60) as r, open(dp, "wb") as o:
                   shutil.copyfileobj(r, o)
               with tarfile.open(fileobj=io.BytesIO(deb_data(dp)), mode="r:*") as tf:
                   mems = {m.name.lstrip("./"): m for m in tf.getmembers()}
@@ -149,18 +193,31 @@ jobs:
                           if c.isfile():
                               with tf.extractfile(c) as s, open(os.path.join("core/glibc", bn), "wb") as o:
                                   shutil.copyfileobj(s, o)
+          extracted = set(os.listdir("core/glibc"))
+          missing = sorted(want - extracted)
+          if missing:
+              raise SystemExit(f"Missing required glibc libs: {missing}")
+          print(f"Verified all {len(want)} Android glibc libraries from {base}")
           PY
           cp /etc/ssl/certs/ca-certificates.crt core/certs/ca-certificates.crt
+          test -s core/certs/ca-certificates.crt || { echo "Missing CA cert bundle" >&2; exit 1; }
 
-      - name: Decode permanent release keystore from Secrets
+      - name: Decode and validate permanent release keystore from Secrets
         if: steps.check_tag.outputs.exists == 'false'
         env:
           ZR_KEYSTORE_B64: ${{ secrets.ZR_KEYSTORE_B64 }}
+          KEY_ALIAS: ${{ secrets.ZR_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ZR_KEY_PASS }}
         run: |
+          test -n "$ZR_KEYSTORE_B64" || { echo "Missing ZR_KEYSTORE_B64 secret" >&2; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "Missing ZR_KEY_ALIAS secret" >&2; exit 1; }
+          test -n "$KEY_PASS" || { echo "Missing ZR_KEY_PASS secret" >&2; exit 1; }
           mkdir -p "$HOME/.keys"
           echo "$ZR_KEYSTORE_B64" | base64 -d > "$HOME/.keys/antigravity-zr.keystore"
+          keytool -list -keystore "$HOME/.keys/antigravity-zr.keystore" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" >/dev/null
+          echo "Keystore verified OK"
 
-      - name: Build and verify signed APK (skip x86_64 host ld-linux check via qemu or cross-stage)
+      - name: Build and verify signed APK
         if: steps.check_tag.outputs.exists == 'false'
         env:
           KEYSTORE_PATH: ${{ runner.home }}/.keys/antigravity-zr.keystore
@@ -170,14 +227,81 @@ jobs:
         run: |
           bash build.sh --version "${{ steps.detect.outputs.version }}"
 
+      - name: Zero-error APK verification gate before release
+        id: verify_apk
+        if: steps.check_tag.outputs.exists == 'false'
+        run: |
+          VER="${{ steps.detect.outputs.version }}"
+          APK="dist/Antigravity-ZR-Android-v${VER}.apk"
+          test -f "$APK" || { echo "APK not found: $APK" >&2; exit 1; }
+          apksigner verify --verbose "$APK"
+          BADGING="$(aapt dump badging "$APK" | head -n 5)"
+          echo "$BADGING"
+          echo "$BADGING" | grep -q "name='com.agy.zr'" || { echo "Package ID mismatch!" >&2; exit 1; }
+          echo "$BADGING" | grep -q "versionName='${VER}'" || { echo "versionName mismatch!" >&2; exit 1; }
+          python3 - "$APK" <<'PY'
+          import gzip, json, os, sys, zipfile
+          apk = sys.argv[1]
+          sz = os.path.getsize(apk)
+          assert 90_000_000 < sz < 300_000_000, f"Unexpected APK size: {sz}"
+          with zipfile.ZipFile(apk, "r") as z:
+              names = set(z.namelist())
+              for req in (
+                  "classes.dex",
+                  "AndroidManifest.xml",
+                  "assets/runtime/manifest.json",
+                  "assets/runtime/bin/liblanguage_server.so",
+                  "assets/runtime/bin/libloader.so",
+                  "assets/runtime/certs/ca-certificates.crt",
+                  "assets/web/index.html",
+                  "assets/web/zr/bridge.js",
+                  "assets/web/zr/zr_settings.js",
+                  "assets/env/bootstrap.tar.gz",
+              ):
+                  assert req in names, f"Missing APK entry: {req}"
+              manifest = json.loads(z.read("assets/runtime/manifest.json").decode("utf-8"))
+              assert len(manifest.get("files", {})) == 13, f"Expected 13 hashed runtime files, got {len(manifest.get('files', {}))}"
+              boot_info = z.getinfo("assets/env/bootstrap.tar.gz")
+              assert boot_info.compress_type == zipfile.ZIP_STORED, "bootstrap.tar.gz must be ZIP_STORED"
+              raw = gzip.decompress(z.read(boot_info))
+          pos = 0
+          hist = {}
+          order = {}
+          idx = 0
+          while pos + 512 <= len(raw):
+              hdr = raw[pos:pos+512]
+              pos += 512
+              if all(b == 0 for b in hdr):
+                  break
+              t = chr(hdr[156]) if hdr[156] else "0"
+              hist[t] = hist.get(t, 0) + 1
+              nm = hdr[0:100].split(b"\x00", 1)[0].decode("utf-8", "replace").lstrip("./")
+              if nm in ("lib/libandroid-support.so", "bin/bash", "bin/pkg", "bin/sh"):
+                  order[nm] = idx
+              sz_s = hdr[124:136].rstrip(b"\x00 ").decode("ascii", "replace").strip()
+              fsz = int(sz_s, 8) if sz_s else 0
+              pos += ((fsz + 511) // 512) * 512
+              idx += 1
+          assert hist.get("x", 0) == 0, f"Found unexpected PAX headers: {hist}"
+          assert "lib/libandroid-support.so" in order and "bin/bash" in order and "bin/pkg" in order and "bin/sh" in order, f"Incomplete bootstrap: {order}"
+          assert order["lib/libandroid-support.so"] < order["bin/bash"], f"Wrong extraction order: {order}"
+          print(f"ZERO-ERROR APK GATE PASSED: size={sz}B, bootstrap_order={order}")
+          PY
+          SHA="$(sha256sum "$APK" | awk '{print $1}')"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "APK SHA-256: $SHA"
+
       - name: Publish GitHub Release for OTA Auto-Updater
         if: steps.check_tag.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VER="${{ steps.detect.outputs.version }}"
+          SHA="${{ steps.verify_apk.outputs.sha256 }}"
           APK="dist/Antigravity-ZR-Android-v${VER}.apk"
           gh release create "v${VER}" "$APK" \
             --latest \
-            --title "Antigravity ZR for Android v${VER}" \
-            --notes "Automated build synced with official Google Antigravity v${VER} (Linux ARM64). In-place OTA upgrade keeps all chats, login tokens, and installed packages intact."
+            --title "Antigravity ZR v${VER}" \
+            --notes "Automated build synced with official Google Antigravity v${VER} (Linux ARM64). In-place OTA upgrade keeps all chats, login tokens, and installed packages intact.
+
+SHA-256: ${SHA}"

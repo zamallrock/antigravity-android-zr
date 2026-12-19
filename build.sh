@@ -60,7 +60,15 @@ WEB_OFFICIAL="$EXTRACTED_DIR/web_official"
 [ -d "$WEB_OFFICIAL" ] || { echo "Missing official web bundle for v${TARGET_VERSION}: $WEB_OFFICIAL" >&2; exit 1; }
 
 # Stage build inside executable tmp dir when running on Android noexec /sdcard.
-WORK_DIR="${TMPDIR:-$PREFIX/tmp}/zr-build-${TARGET_VERSION}"
+BASE_TMP="${TMPDIR:-}"
+if [ -z "$BASE_TMP" ]; then
+    if [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/tmp" ]; then
+        BASE_TMP="$PREFIX/tmp"
+    else
+        BASE_TMP="/tmp"
+    fi
+fi
+WORK_DIR="${BASE_TMP}/zr-build-${TARGET_VERSION}"
 rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR"/{gen,obj,dex,assets/runtime/bin,assets/runtime/lib,assets/runtime/certs,assets/web,assets/env,res}
 mkdir -p "$SCRIPT_DIR/dist"

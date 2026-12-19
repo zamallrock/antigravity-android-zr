@@ -206,25 +206,26 @@ jobs:
         if: steps.check_tag.outputs.exists == 'false'
         env:
           ZR_KEYSTORE_B64: ${{ secrets.ZR_KEYSTORE_B64 }}
+          KEYSTORE_PATH: ${{ runner.temp }}/antigravity-zr.keystore
           KEY_ALIAS: ${{ secrets.ZR_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ZR_KEY_PASS }}
         run: |
           test -n "$ZR_KEYSTORE_B64" || { echo "Missing ZR_KEYSTORE_B64 secret" >&2; exit 1; }
           test -n "$KEY_ALIAS" || { echo "Missing ZR_KEY_ALIAS secret" >&2; exit 1; }
           test -n "$KEY_PASS" || { echo "Missing ZR_KEY_PASS secret" >&2; exit 1; }
-          mkdir -p "$HOME/.keys"
-          echo "$ZR_KEYSTORE_B64" | base64 -d > "$HOME/.keys/antigravity-zr.keystore"
-          keytool -list -keystore "$HOME/.keys/antigravity-zr.keystore" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" >/dev/null
-          echo "Keystore verified OK"
+          echo "$ZR_KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEY_PASS" -alias "$KEY_ALIAS" >/dev/null
+          echo "Keystore verified OK at $KEYSTORE_PATH"
 
       - name: Build and verify signed APK
         if: steps.check_tag.outputs.exists == 'false'
         env:
-          KEYSTORE_PATH: ${{ runner.home }}/.keys/antigravity-zr.keystore
+          KEYSTORE_PATH: ${{ runner.temp }}/antigravity-zr.keystore
           KEY_ALIAS: ${{ secrets.ZR_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ZR_KEY_PASS }}
           SKIP_LDCHECK: "1"
         run: |
+          test -s "$KEYSTORE_PATH" || { echo "Missing decoded keystore at $KEYSTORE_PATH" >&2; exit 1; }
           bash build.sh --version "${{ steps.detect.outputs.version }}"
 
       - name: Zero-error APK verification gate before release

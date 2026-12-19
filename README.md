@@ -38,6 +38,14 @@ Grab the latest APK from [Releases](https://github.com/zamallrock/antigravity-an
 ### Signature ZR Theme & Live Expressive Robot
 Antigravity ZR ships first-class host integration for [ZR Theme](https://github.com/zamallrock/antigravity-zr-theme) (installable in one tap from the built-in Marketplace, with zero `app.asar` patching):
 
+<p align="center">
+  <img src="docs/images/zr-theme-android.jpg" alt="Antigravity ZR Android live ZR Theme showcase" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/zr-theme-desktop.jpg" alt="ZR Theme on Antigravity Desktop showcase" width="100%">
+</p>
+
 - **Three WCAG AA dark presets**: **ZR Obsidian** (`#0E0F16`), **ZR Slate Purple** (`#12101C`), and **ZR Titanium** (`#111319`), tuned for readable code and long mobile sessions.
 - **True transparent RGBA artwork**: a static crossed-arms Robot ZR greets you on Mobile Home (`home-zr-0-mobile.webp`), transitioning cleanly (`<16ms`, zero static wallpaper flash) into the live dual-monitor Desk Robot inside Chat.
 - **Real-time live reactions on Android**: driven by a zero-idle-RAM pure-Rust hook (`bin/zr-theme-hook`) plus live composer and UI signals:

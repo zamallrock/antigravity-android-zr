@@ -36,20 +36,20 @@ Grab the latest APK from [Releases](https://github.com/zamallrock/antigravity-an
 ## Features
 
 ### Signature ZR Theme & Live Expressive Robot
-Antigravity ZR ships first-class host integration for [ZR Theme](https://github.com/zamallrock/antigravity-zr-theme) (installable in one tap from the built-in Marketplace, with zero `app.asar` patching):
+Antigravity ZR includes built-in host support for [ZR Theme](https://github.com/zamallrock/antigravity-zr-theme) (installable in one tap from the Marketplace, with zero `app.asar` patching):
 
 <p align="center">
-  <img src="docs/images/zr-theme-android.jpg" alt="Antigravity ZR Android live ZR Theme showcase" width="100%">
+  <img src="docs/images/zr-theme-android.jpg" alt="Antigravity ZR Android live ZR Theme screenshots" width="100%">
 </p>
 
 - **Three WCAG AA dark presets**: **ZR Obsidian** (`#0E0F16`), **ZR Slate Purple** (`#12101C`), and **ZR Titanium** (`#111319`), tuned for readable code and long mobile sessions.
-- **True transparent RGBA artwork**: a static crossed-arms Robot ZR greets you on Mobile Home (`home-zr-0-mobile.webp`), transitioning cleanly (`<16ms`, zero static wallpaper flash) into the live dual-monitor Desk Robot inside Chat.
-- **Real-time live reactions on Android**: driven by a zero-idle-RAM pure-Rust hook (`bin/zr-theme-hook`) plus live composer and UI signals:
+- **True transparent RGBA artwork**: a static crossed-arms Robot ZR greets you on Mobile Home (`home-zr-0-mobile.webp`), while the app preloads the live WebP assets at startup so switching into Chat opens the dual-monitor Desk Robot with no static-wallpaper flash.
+- **Real-time live reactions on Android**: driven by a short-lived pure-Rust hook (`bin/zr-theme-hook`, `0 MB` idle RAM) plus live composer and UI signals:
   - **Idle**: natural visor eye blinks and calm Monitor 2 cursor.
-  - **Thinking**: smooth crossfade to the hand-on-chin thinking pose with animated thinking dots.
+  - **Thinking**: crossfades to the hand-on-chin thinking pose with animated thinking dots.
   - **Typing & Tool Calls**: subtle keyboard finger taps, scrolling code clipped strictly inside Monitor 2's bezel, and a pulsing antenna LED.
   - **Done**: happy `^ ^` eyes and a glowing emerald checkmark on Monitor 2 before settling back to idle.
-- **Zero overhead when turned off**: active by default once **ZR Theme** is installed; disable it anytime in **Settings > Application ZR** for `0 MB` RAM and zero canvas loops.
+- **Low overhead when turned off**: active by default once **ZR Theme** is installed; turn it off anytime in **Settings > Application ZR** to stop the chat canvas, animation loop, and background polling.
 - **Cross-platform theme repo**: the same [antigravity-zr-theme](https://github.com/zamallrock/antigravity-zr-theme) plugin also installs on Antigravity Desktop (Windows, macOS, Linux) with dedicated `16:9` Home framing and a transparent Animated WebP Chat robot.
 
 ### Official engine, native on Android
@@ -64,7 +64,8 @@ A separate **Application ZR** screen inside Settings holds the Android-specific 
 - App language: Auto, English, Indonesian, Spanish, Russian, Arabic, Simplified Chinese, Traditional Chinese
 - Manual update check and OTA status
 - Backup and restore of conversations, skills, plugins, and project settings to `Download/`
-- **ZR Typing Robot** toggle (live Chat robot when `ZR Theme` is installed; 0 MB RAM when off)
+- **ZR Typing Robot** toggle (live Chat robot when `ZR Theme` is installed; stops the chat canvas and animation loop when off)
+- **Show ZR Ponytail Band** toggle (show or hide the Ponytail status band directly from Settings without typing `/zrponytail band`)
 - Toggles to hide the permissions selector and voice button in the chat input bar
 - Power controls: idle auto-stop (default 10 minutes), stop on swipe-away, CPU wake lock, and Stop & Exit
 

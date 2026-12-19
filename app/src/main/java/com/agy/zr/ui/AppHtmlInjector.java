@@ -69,7 +69,11 @@ public final class AppHtmlInjector {
             sb.append("cancelNotification:function(g){return _nb.cancelNotification(_bt,String(g||''));},");
             sb.append("installMarketplacePlugin:function(n,u,id,mp,v){return _nb.installMarketplacePlugin(_bt,String(n||''),String(u||''),String(id||''),String(mp||''),String(v||''));},");
             sb.append("fetchPluginsCatalogJson:function(){return _nb.fetchPluginsCatalogJson(_bt);},");
-            sb.append("getConfigJson:function(){return _nb.getConfigJson(_bt);}");
+            sb.append("getConfigJson:function(){return _nb.getConfigJson(_bt);},");
+            sb.append("getPonytailBandState:function(){return _nb.getPonytailBandState(_bt);},");
+            sb.append("setPonytailBandOverride:function(m,v){return _nb.setPonytailBandOverride(_bt,String(m||''),!!v);},");
+            sb.append("getZrRobotState:function(){return _nb.getZrRobotState(_bt);},");
+            sb.append("setZrRobotEnabled:function(e){return _nb.setZrRobotEnabled(_bt,!!e);}");
             sb.append("});");
             sb.append("try{Object.defineProperty(window,'Android',{value:_api,writable:false,configurable:false});}catch(_e2){window.Android=_api;}");
             sb.append("window.AndroidBridge=window.Android;");
@@ -85,7 +89,12 @@ public final class AppHtmlInjector {
             sb.append("openSystemPreferences:function(){try{if(window.Android)window.Android.openAppSettings();}catch(e){}return Promise.resolve();}");
             sb.append("};");
             sb.append("})();</script>");
-            sb.append("<script src=\"/zr/bridge.js\"></script><script src=\"/zr/zr_settings.js\"></script>");
+            long jsBust = System.currentTimeMillis();
+            sb.append("<script src=\"/zr/bridge.js?v=").append(jsBust)
+              .append("\"></script><script src=\"/zr/zr_settings.js?v=").append(jsBust)
+              .append("\"></script><script src=\"/zr/zr_band.js?v=").append(jsBust)
+              .append("\"></script><script src=\"/zr/zr_robot.js?v=").append(jsBust)
+              .append("\"></script>");
 
             int head = html.indexOf("<head>");
             if (head >= 0) {

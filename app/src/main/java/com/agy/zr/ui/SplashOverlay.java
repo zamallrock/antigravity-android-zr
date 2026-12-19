@@ -35,14 +35,7 @@ public final class SplashOverlay extends LinearLayout {
         ImageView mark = new ImageView(context);
         mark.setImageResource(com.agy.zr.R.drawable.zr_splash_logo);
         mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        mark.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, android.graphics.Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(18));
-            }
-        });
-        mark.setClipToOutline(true);
-        LayoutParams markLp = new LayoutParams(dp(84), dp(84));
+        LayoutParams markLp = new LayoutParams(dp(92), dp(92));
         markLp.gravity = Gravity.CENTER_HORIZONTAL;
         addView(mark, markLp);
 

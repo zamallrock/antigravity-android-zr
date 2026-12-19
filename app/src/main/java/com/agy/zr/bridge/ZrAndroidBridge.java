@@ -55,7 +55,7 @@ public final class ZrAndroidBridge {
     private static final String PREFS = "zr_prefs";
 
     private static final String[] KNOWN_ZR_PLUGINS = {
-            "github", "agy-remotion", "agy-video-studio", "peakcut", "craft-anything", "agy-office-studio"
+            "github", "agy-remotion", "agy-video-studio", "peakcut", "craft-anything", "agy-office-studio", "zr-ponytail", "zr-theme"
     };
 
     private final MainActivity activity;
@@ -694,6 +694,228 @@ public final class ZrAndroidBridge {
             return obj.toString();
         } catch (Throwable t) {
             return "{}";
+        }
+    }
+
+    @JavascriptInterface
+    public String getPonytailBandState(String token) {
+        if (!isAuthorized(token)) return "{\"installed\":false,\"enabled\":false}";
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            File pluginDir = new File(new File(configDir, "plugins"), "zr-ponytail");
+            if (!new File(pluginDir, "plugin.json").isFile()) {
+                return "{\"installed\":false,\"enabled\":false}";
+            }
+            boolean enabled = true;
+            File configFile = new File(configDir, "config.json");
+            if (configFile.isFile() && configFile.length() > 0L && configFile.length() < 524288L) {
+                try {
+                    JSONObject cfg = new JSONObject(readFileUtf8(configFile));
+                    JSONObject plugins = cfg.optJSONObject("plugins");
+                    JSONObject entry = plugins != null ? plugins.optJSONObject("zr-ponytail") : null;
+                    if (entry != null && entry.has("enabled")) {
+                        enabled = entry.optBoolean("enabled", true);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!enabled) {
+                return "{\"installed\":true,\"enabled\":false}";
+            }
+            JSONObject st = new JSONObject();
+            File stateFile = new File(pluginDir, "band-state.json");
+            if (stateFile.isFile() && stateFile.length() > 0L && stateFile.length() < 16384L) {
+                try {
+                    String raw = readFileUtf8(stateFile).trim();
+                    if (raw.startsWith("{")) {
+                        st = new JSONObject(raw);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            st.put("installed", true);
+            st.put("enabled", true);
+            if (!st.has("mode")) st.put("mode", "full");
+            if (!st.has("bandVisible")) st.put("bandVisible", true);
+            if (!st.has("turns")) st.put("turns", 0);
+            if (!st.has("reusePercent")) st.put("reusePercent", 0);
+            if (!st.has("agentTimeSec")) st.put("agentTimeSec", 0);
+            if (!st.has("testsStatus")) st.put("testsStatus", "none");
+            if (!st.has("inputTokens")) st.put("inputTokens", 0);
+            if (!st.has("outputTokens")) st.put("outputTokens", 0);
+            if (!st.has("cacheReadTokens")) st.put("cacheReadTokens", 0);
+            if (!st.has("totalTokens")) st.put("totalTokens", 0);
+            return st.toString();
+        } catch (Throwable t) {
+            return "{\"installed\":false,\"enabled\":false}";
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String setPonytailBandOverride(String token, String mode, boolean bandVisible) {
+        if (!isAuthorized(token)) return "{\"installed\":false,\"enabled\":false}";
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            File pluginDir = new File(new File(configDir, "plugins"), "zr-ponytail");
+            if (!new File(pluginDir, "plugin.json").isFile()) {
+                return "{\"installed\":false,\"enabled\":false}";
+            }
+            String normMode = mode == null ? "" : mode.trim().toLowerCase(Locale.US);
+            if (!normMode.isEmpty()
+                    && !"lite".equals(normMode)
+                    && !"full".equals(normMode)
+                    && !"ultra".equals(normMode)
+                    && !"off".equals(normMode)) {
+                normMode = "";
+            }
+            long seq = System.currentTimeMillis();
+            JSONObject ov = new JSONObject();
+            ov.put("seq", seq);
+            if (!normMode.isEmpty()) ov.put("mode", normMode);
+            ov.put("bandVisible", bandVisible);
+            writeFileAtomic(new File(pluginDir, "ui-override.json"), ov.toString());
+
+            // Mirror immediately into band-state.json so the UI updates with zero lag.
+            File stateFile = new File(pluginDir, "band-state.json");
+            JSONObject st = new JSONObject();
+            if (stateFile.isFile() && stateFile.length() > 0L && stateFile.length() < 16384L) {
+                try {
+                    String raw = readFileUtf8(stateFile).trim();
+                    if (raw.startsWith("{")) st = new JSONObject(raw);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!normMode.isEmpty()) st.put("mode", normMode);
+            else if (!st.has("mode")) st.put("mode", "full");
+            st.put("bandVisible", bandVisible);
+            st.put("updatedAtMs", seq);
+            writeFileAtomic(stateFile, st.toString());
+            return getPonytailBandState(token);
+        } catch (Throwable t) {
+            Log.w(TAG, "setPonytailBandOverride failed: " + t.getMessage());
+            return getPonytailBandState(token);
+        }
+    }
+
+    @JavascriptInterface
+    public String getZrRobotState(String token) {
+        if (!isAuthorized(token)) {
+            return "{\"installed\":false,\"pluginEnabled\":false,\"robotEnabled\":false,\"phase\":\"idle\"}";
+        }
+        try {
+            SharedPreferences sp = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+            boolean robotEnabled = sp.getBoolean("zr_robot_enabled", true);
+
+            File configDir = new File(paths.geminiDir(), "config");
+            File pluginDir = new File(new File(configDir, "plugins"), "zr-theme");
+            boolean installed = new File(pluginDir, "plugin.json").isFile();
+            boolean pluginEnabled = installed;
+
+            if (installed) {
+                File configFile = new File(configDir, "config.json");
+                if (configFile.isFile() && configFile.length() > 0L && configFile.length() < 524288L) {
+                    try {
+                        JSONObject cfg = new JSONObject(readFileUtf8(configFile));
+                        JSONObject plugins = cfg.optJSONObject("plugins");
+                        JSONObject entry = plugins != null ? plugins.optJSONObject("zr-theme") : null;
+                        if (entry != null && entry.has("enabled")) {
+                            pluginEnabled = entry.optBoolean("enabled", true);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+
+            JSONObject out = new JSONObject();
+            if (installed && pluginEnabled && robotEnabled) {
+                File stateFile = new File(pluginDir, "robot-state.json");
+                if (stateFile.isFile() && stateFile.length() > 0L && stateFile.length() < 8192L) {
+                    try {
+                        String raw = readFileUtf8(stateFile).trim();
+                        if (raw.startsWith("{")) {
+                            out = new JSONObject(raw);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            File liveAsset = (installed && pluginEnabled) ? getZrRobotAssetFile() : null;
+            File homeAsset = (installed && pluginEnabled) ? getZrHomeAssetFile() : null;
+            out.put("installed", installed);
+            out.put("pluginEnabled", pluginEnabled);
+            out.put("robotEnabled", robotEnabled);
+            out.put("hasLiveAsset", liveAsset != null);
+            out.put("hasHomeAsset", homeAsset != null);
+            out.put("assetMtime", liveAsset != null ? liveAsset.lastModified() : 0L);
+            out.put("homeMtime", homeAsset != null ? homeAsset.lastModified() : 0L);
+            if (!out.has("phase")) out.put("phase", "idle");
+            if (!out.has("tool")) out.put("tool", "");
+            if (!out.has("turns")) out.put("turns", 0);
+            if (!out.has("updatedAtMs")) out.put("updatedAtMs", 0L);
+            return out.toString();
+        } catch (Throwable t) {
+            return "{\"installed\":false,\"pluginEnabled\":false,\"robotEnabled\":false,\"hasLiveAsset\":false,\"hasHomeAsset\":false,\"phase\":\"idle\"}";
+        }
+    }
+
+    public File getZrRobotAssetFile() {
+        File f = getZrThemeAsset("live-zr-2b.webp");
+        if (f != null) return f;
+        f = getZrThemeAsset("chat-zr-2b.webp");
+        return f != null ? f : getZrThemeAsset("chat-robot-2b.webp");
+    }
+
+    public File getZrRobotThinkAssetFile() {
+        File f = getZrThemeAsset("live-zr-2b-think.webp");
+        return f != null ? f : getZrThemeAsset("chat-robot-2b-think.webp");
+    }
+
+    public File getZrHomeAssetFile() {
+        File f = getZrThemeAsset("home-zr-0-mobile.webp");
+        if (f != null) return f;
+        f = getZrThemeAsset("home-zr-0.webp");
+        return f != null ? f : getZrThemeAsset("home-robot-0.webp");
+    }
+
+    private File getZrThemeAsset(String filename) {
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            File asset = new File(new File(new File(new File(configDir, "plugins"), "zr-theme"), "assets"), filename);
+            if (asset.isFile() && asset.length() > 1024L && asset.length() < 4194304L) {
+                return asset;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @JavascriptInterface
+    public String setZrRobotEnabled(String token, boolean enabled) {
+        if (!isAuthorized(token)) return getZrRobotState(token);
+        try {
+            activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("zr_robot_enabled", enabled)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+        return getZrRobotState(token);
+    }
+
+    private static void writeFileAtomic(File target, String content) throws Exception {
+        File parent = target.getParentFile();
+        if (parent != null) parent.mkdirs();
+        File tmp = new File(parent, target.getName() + ".tmp." + System.nanoTime());
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+            fos.write(bytes);
+            fos.getFD().sync();
+        }
+        if (!tmp.renameTo(target)) {
+            try (FileOutputStream fos = new FileOutputStream(target)) {
+                fos.write(bytes);
+            }
+            tmp.delete();
         }
     }
 }

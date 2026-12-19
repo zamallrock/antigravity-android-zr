@@ -165,6 +165,22 @@ if command -v node >/dev/null 2>&1; then
     done
 fi
 
+ZR_THEME_ZIP="${ZR_THEME_ZIP:-$SCRIPT_DIR/../antigravity-android-zr-plugins/plugins/zr-theme/zr-theme.zip}"
+if [ -f "$ZR_THEME_ZIP" ]; then
+    echo "[5a/9] Bundling default ZR Theme plugin (pre-installed, default ON)"
+    mkdir -p "$WORK_DIR/assets/defaults"
+    cp -f "$ZR_THEME_ZIP" "$WORK_DIR/assets/defaults/zr-theme.zip"
+elif command -v curl >/dev/null 2>&1; then
+    mkdir -p "$WORK_DIR/assets/defaults"
+    if curl -fsSL --max-time 25 \
+        "https://raw.githubusercontent.com/zamallrock/antigravity-android-zr-plugins/main/plugins/zr-theme/zr-theme.zip" \
+        -o "$WORK_DIR/assets/defaults/zr-theme.zip" 2>/dev/null; then
+        echo "[5a/9] Bundled default ZR Theme plugin from GitHub (default ON)"
+    else
+        rm -f "$WORK_DIR/assets/defaults/zr-theme.zip"
+    fi
+fi
+
 if [ "$SKIP_ENV" -eq 0 ] && [ -f "$SCRIPT_DIR/vendor/termux/bootstrap-aarch64.zip" ]; then
     echo "[5b/9] Preparing 10-char rewritten Bionic bootstrap (com.agy.zr)"
     BOOTSTRAP_CACHE="$SCRIPT_DIR/vendor/termux/bootstrap-com.agy.zr.tar.gz"

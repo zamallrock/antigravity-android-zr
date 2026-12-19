@@ -17,6 +17,10 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+import org.json.JSONObject;
 
 /**
  * Unpacks bundled runtime/, web/, and first-boot Bionic env/ assets.
@@ -53,6 +57,7 @@ public final class RuntimeInstaller {
 
             if (isAlreadyInstalled(expectedStamp, manifestJson)) {
                 ensureExecutableBits();
+                seedDefaultZrThemeOnce(am);
                 return;
             }
 
@@ -69,6 +74,7 @@ public final class RuntimeInstaller {
             try (FileOutputStream fos = new FileOutputStream(paths.runtimeStampFile())) {
                 fos.write(expectedStamp.getBytes(StandardCharsets.UTF_8));
             }
+            seedDefaultZrThemeOnce(am);
             Log.i(TAG, "Runtime and web assets verified.");
         }
     }
@@ -445,5 +451,141 @@ public final class RuntimeInstaller {
             }
         }
         f.delete();
+    }
+
+    /** Seeds bundled ZR Theme once on fresh install (enabled + ZR Obsidian default) without overriding later user choices. */
+    private void seedDefaultZrThemeOnce(AssetManager am) {
+        File configDir = new File(paths.geminiDir(), "config");
+        File marker = new File(configDir, ".zr_default_theme_seeded");
+        if (marker.isFile()) return;
+
+        File pluginsRoot = new File(configDir, "plugins");
+        File targetDir = new File(pluginsRoot, "zr-theme");
+        File stageDir = null;
+        try {
+            configDir.mkdirs();
+            pluginsRoot.mkdirs();
+
+            if (!new File(targetDir, "plugin.json").isFile()) {
+                InputStream zipStream;
+                try {
+                    zipStream = am.open("defaults/zr-theme.zip");
+                } catch (IOException missing) {
+                    return;
+                }
+                stageDir = new File(pluginsRoot, ".zr-stage-zr-theme");
+                deleteRecursive(stageDir);
+                stageDir.mkdirs();
+                String canonRoot = stageDir.getCanonicalPath() + File.separator;
+                byte[] buf = new byte[65536];
+                try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(zipStream, 65536))) {
+                    ZipEntry e;
+                    while ((e = zis.getNextEntry()) != null) {
+                        String name = e.getName().replaceFirst("^/+", "");
+                        if (name.isEmpty() || name.contains("..")) continue;
+                        if (name.startsWith("zr-theme/")) {
+                            name = name.substring("zr-theme/".length());
+                        }
+                        if (name.isEmpty()) continue;
+                        File out = new File(stageDir, name);
+                        if (!out.getCanonicalPath().startsWith(canonRoot)) continue;
+                        if (e.isDirectory()) {
+                            out.mkdirs();
+                        } else {
+                            File p = out.getParentFile();
+                            if (p != null) p.mkdirs();
+                            try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out), 65536)) {
+                                int n;
+                                while ((n = zis.read(buf)) != -1) bos.write(buf, 0, n);
+                                bos.flush();
+                            }
+                            if (name.startsWith("bin/") || name.contains("/bin/") || name.endsWith(".sh")) {
+                                chmodSafe(out, 0755);
+                            }
+                        }
+                    }
+                }
+                deleteRecursive(targetDir);
+                if (!stageDir.renameTo(targetDir)) {
+                    throw new IOException("Failed to activate default zr-theme");
+                }
+                stageDir = null;
+            }
+
+            String ver = "1.0.12";
+            File pj = new File(targetDir, "plugin.json");
+            if (pj.isFile()) {
+                try {
+                    JSONObject pObj = new JSONObject(readSmallString(pj));
+                    String v = pObj.optString("version", "").trim();
+                    if (!v.isEmpty()) ver = v;
+                } catch (Throwable ignored) {
+                }
+            }
+
+            File configFile = new File(configDir, "config.json");
+            JSONObject root = new JSONObject();
+            if (configFile.isFile() && configFile.length() > 0L) {
+                try {
+                    String raw = readSmallString(configFile).trim();
+                    if (raw.startsWith("{")) root = new JSONObject(raw);
+                } catch (Throwable ignored) {
+                    root = new JSONObject();
+                }
+            }
+
+            JSONObject pluginsObj = root.optJSONObject("plugins");
+            if (pluginsObj == null) {
+                pluginsObj = new JSONObject();
+                root.put("plugins", pluginsObj);
+            }
+            if (!pluginsObj.has("zr-theme")) {
+                JSONObject entry = new JSONObject();
+                entry.put("enabled", true);
+                JSONObject from = new JSONObject();
+                from.put("id", "antigravity-android-zr/plugin/zr-theme");
+                from.put("marketplace", "antigravity-android-zr");
+                from.put("version", ver);
+                entry.put("installedFrom", from);
+                pluginsObj.put("zr-theme", entry);
+            }
+
+            JSONObject userSettings = root.optJSONObject("userSettings");
+            if (userSettings == null) {
+                userSettings = new JSONObject();
+                root.put("userSettings", userSettings);
+            }
+            if (!userSettings.has("pluginThemeDark")) {
+                JSONObject themeDark = new JSONObject();
+                themeDark.put("preset", "ZR Obsidian");
+                themeDark.put("background", "#0E0F16");
+                themeDark.put("primary", "#8B5CF6");
+                userSettings.put("pluginThemeDark", themeDark);
+            }
+
+            byte[] outBytes = (root.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
+            File tmp = new File(configDir, ".config.json.tmp");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(outBytes);
+                fos.getFD().sync();
+            }
+            if (!tmp.renameTo(configFile)) {
+                try (FileOutputStream fos = new FileOutputStream(configFile)) {
+                    fos.write(outBytes);
+                }
+                tmp.delete();
+            }
+
+            try (FileOutputStream fos = new FileOutputStream(marker)) {
+                fos.write(("seeded:" + ver + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+            Log.i(TAG, "Seeded default ZR Theme (v" + ver + ", ZR Obsidian active)");
+        } catch (Throwable t) {
+            Log.w(TAG, "Default ZR Theme seed skipped: " + t.getMessage());
+        } finally {
+            if (stageDir != null && stageDir.exists()) {
+                deleteRecursive(stageDir);
+            }
+        }
     }
 }

@@ -84,6 +84,9 @@
           id === 'zr-nav-item-app-zr' ||
           id === 'zr-sidebar-item-app-zr' ||
           id === 'zr-update-banner' ||
+          id === 'zr-ponytail-band' ||
+          id === 'zr-robot-dock' ||
+          id === 'zr-home-bg' ||
           id.indexOf('zr-settings-') === 0
         ) {
           return true;
@@ -153,6 +156,13 @@
       pwrCtrlTitle: 'Local Engine Control',
       pwrCtrlDesc: 'Cleanly shut down the background engine and close the app without force-stopping.',
       pwrStopExit: 'Stop & Exit',
+      robotSection: 'ZR Theme Companion',
+      robotTitle: 'ZR Typing Robot',
+      robotDesc: 'Show the interactive dual-monitor ZR typing robot in chat when the ZR Theme plugin is enabled. On by default; stops the chat canvas and animation loop when off.',
+      robotNeedPlugin: 'Install and enable ZR Theme from Plugins > Marketplace to activate live Rust hook status.',
+      bandTitle: 'Show ZR Ponytail Band',
+      bandDesc: 'Show the compact status band above the chat input when the ZR Ponytail plugin is enabled (without typing /zrponytail band).',
+      bandNeedPlugin: 'Install and enable ZR Ponytail from Plugins > Marketplace first.',
       idle0: 'Never',
       idle5: '5 minutes',
       idle10: '10 minutes',
@@ -205,6 +215,13 @@
       pwrCtrlTitle: 'Kontrol Mesin Lokal',
       pwrCtrlDesc: 'Hentikan mesin latar belakang dengan rapi dan tutup aplikasi tanpa force-stop.',
       pwrStopExit: 'Hentikan & Keluar',
+      robotSection: 'Pendamping ZR Theme',
+      robotTitle: 'Robot Ngetik ZR',
+      robotDesc: 'Tampilkan robot ngetik interaktif dual-monitor ZR di chat saat plugin ZR Theme aktif. Default aktif; menghentikan canvas dan loop animasi saat dimatikan.',
+      robotNeedPlugin: 'Pasang dan aktifkan plugin ZR Theme di Plugins > Marketplace untuk mengaktifkan status hook Rust.',
+      bandTitle: 'Tampilkan ZR Ponytail Band',
+      bandDesc: 'Tampilkan bilah status ringkas di atas kotak ketik chat saat plugin ZR Ponytail aktif (tanpa mengetik /zrponytail band).',
+      bandNeedPlugin: 'Pasang dan aktifkan plugin ZR Ponytail di Plugins > Marketplace terlebih dulu.',
       idle0: 'Jangan Pernah',
       idle5: '5 menit',
       idle10: '10 menit',
@@ -257,6 +274,13 @@
       pwrCtrlTitle: 'Control del motor local',
       pwrCtrlDesc: 'Apaga limpiamente el motor en segundo plano y cierra la app sin forzar detención.',
       pwrStopExit: 'Detener y salir',
+      robotSection: 'Compañero ZR Theme',
+      robotTitle: 'Robot ZR escribiendo',
+      robotDesc: 'Muestra el robot interactivo ZR con doble monitor cuando el plugin ZR Theme está activo. Activado por defecto; detiene el lienzo y la animación al apagarlo.',
+      robotNeedPlugin: 'Instala y activa ZR Theme en Plugins > Marketplace para habilitar el estado del hook Rust.',
+      bandTitle: 'Mostrar ZR Ponytail Band',
+      bandDesc: 'Muestra la barra compacta de estado sobre el cuadro de chat cuando ZR Ponytail está activo (sin escribir /zrponytail band).',
+      bandNeedPlugin: 'Instala y activa ZR Ponytail en Plugins > Marketplace primero.',
       idle0: 'Nunca',
       idle5: '5 minutos',
       idle10: '10 minutos',
@@ -309,6 +333,13 @@
       pwrCtrlTitle: 'Управление локальным движком',
       pwrCtrlDesc: 'Корректно завершить фоновый движок и закрыть приложение.',
       pwrStopExit: 'Остановить и выйти',
+      robotSection: 'Компаньон ZR Theme',
+      robotTitle: 'Печатающий робот ZR',
+      robotDesc: 'Показывает интерактивного робота ZR с двумя мониторами в чате при активном плагине ZR Theme. Включен по умолчанию; при отключении останавливает холст и анимацию.',
+      robotNeedPlugin: 'Установите и включите плагин ZR Theme в Plugins > Marketplace.',
+      bandTitle: 'Показать ZR Ponytail Band',
+      bandDesc: 'Показывает компактную панель статуса над полем ввода чата при активном плагине ZR Ponytail (без команды /zrponytail band).',
+      bandNeedPlugin: 'Сначала установите и включите плагин ZR Ponytail в Plugins > Marketplace.',
       idle0: 'Никогда',
       idle5: '5 минут',
       idle10: '10 минут',
@@ -361,6 +392,13 @@
       pwrCtrlTitle: 'التحكم بالمحرك المحلي',
       pwrCtrlDesc: 'إيقاف المحرك بأمان وإغلاق التطبيق دون إغلاق إجباري.',
       pwrStopExit: 'إيقاف وخروج',
+      robotSection: 'مرافق ZR Theme',
+      robotTitle: 'روبوت الكتابة ZR',
+      robotDesc: 'عرض روبوت ZR التفاعلي بشاشتين في المحادثة عند تفعيل إضافة ZR Theme. مفعّل افتراضياً؛ يوقف اللوحة والحركة عند إيقافه.',
+      robotNeedPlugin: 'ثبّت وفعّل إضافة ZR Theme من Plugins > Marketplace.',
+      bandTitle: 'إظهار شريط ZR Ponytail',
+      bandDesc: 'إظهار شريط الحالة المدمج فوق مربع المحادثة عند تفعيل إضافة ZR Ponytail (دون كتابة /zrponytail band).',
+      bandNeedPlugin: 'ثبّت وفعّل إضافة ZR Ponytail من Plugins > Marketplace أولاً.',
       idle0: 'أبداً',
       idle5: '5 دقائق',
       idle10: '10 دقائق',
@@ -413,6 +451,13 @@
       pwrCtrlTitle: '本地引擎控制',
       pwrCtrlDesc: '安全关闭后台引擎并退出应用，无需强行停止。',
       pwrStopExit: '停止并退出',
+      robotSection: 'ZR Theme 伴侣',
+      robotTitle: 'ZR 打字机器人',
+      robotDesc: '启用 ZR Theme 插件时在聊天界面显示交互式双屏 ZR 打字机器人。默认开启；关闭后停止画布与动画循环。',
+      robotNeedPlugin: '请先在 Plugins > Marketplace 安装并启用 ZR Theme 插件。',
+      bandTitle: '显示 ZR Ponytail 状态栏',
+      bandDesc: '启用 ZR Ponytail 插件时在聊天输入框上方显示紧凑状态栏（无需输入 /zrponytail band）。',
+      bandNeedPlugin: '请先在 Plugins > Marketplace 安装并启用 ZR Ponytail 插件。',
       idle0: '从不',
       idle5: '5 分钟',
       idle10: '10 分钟',
@@ -465,6 +510,13 @@
       pwrCtrlTitle: '本地引擎控制',
       pwrCtrlDesc: '安全關閉背景引擎並結束應用程式，無須強制停止。',
       pwrStopExit: '停止並結束',
+      robotSection: 'ZR Theme 伴侶',
+      robotTitle: 'ZR 打字機器人',
+      robotDesc: '啟用 ZR Theme 外掛時在聊天介面顯示互動式雙螢幕 ZR 打字機器人。預設開啟；關閉後停止畫布與動畫迴圈。',
+      robotNeedPlugin: '請先在 Plugins > Marketplace 安裝並啟用 ZR Theme 外掛。',
+      bandTitle: '顯示 ZR Ponytail 狀態列',
+      bandDesc: '啟用 ZR Ponytail 外掛時在聊天輸入框上方顯示精簡狀態列（無需輸入 /zrponytail band）。',
+      bandNeedPlugin: '請先在 Plugins > Marketplace 安裝並啟用 ZR Ponytail 外掛。',
       idle0: '永不',
       idle5: '5 分鐘',
       idle10: '10 分鐘',
@@ -646,7 +698,7 @@
         if (cur.getAttribute('data-no-i18n') === '1' || cur.getAttribute('translate') === 'no') return true;
         if (cur.hasAttribute('data-icon') || cur.isContentEditable || cur.getAttribute('contenteditable') === 'true') return true;
         var id = cur.id || '';
-        if (id === 'zr-application-screen' || id === 'zr-application-settings-anchor' || id.indexOf('zr-settings-') === 0) return true;
+        if (id === 'zr-application-screen' || id === 'zr-application-settings-anchor' || id === 'zr-ponytail-band' || id === 'zr-robot-dock' || id === 'zr-home-bg' || id.indexOf('zr-settings-') === 0) return true;
         var cls = typeof cur.className === 'string' ? cur.className : '';
         if (cls) {
           if (
@@ -867,14 +919,17 @@
       '#zr-application-screen.open { display: flex; }',
       '#zr-app-screen-scroll { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; }',
       '.zr-select option { background: var(--background, #0E1117); color: var(--foreground, #F0F6FC); }',
-      '.zr-switch { position: relative; display: inline-flex; align-items: center; width: 44px; height: 24px; border-radius: 9999px; border: none; padding: 0; flex-shrink: 0; cursor: pointer; transition: background-color 200ms ease-in-out; }',
+      '.zr-switch { position: relative; display: inline-flex; align-items: center; width: 44px; height: 24px; border-radius: 9999px; border: none; padding: 0; flex-shrink: 0; cursor: pointer; transition: background-color 200ms ease-in-out, opacity 150ms ease; }',
+      '.zr-switch::before { content: ""; position: absolute; inset: -10px 0; }',
+      '.zr-switch:disabled { opacity: 0.45; cursor: not-allowed; }',
       '.zr-switch-knob { display: inline-block; width: 16px; height: 16px; border-radius: 9999px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.28); transition: transform 200ms ease-in-out; pointer-events: none; transform: translateX(4px); }',
       '.zr-switch[aria-checked="true"] .zr-switch-knob { transform: translateX(24px); }',
       '.zr-prog-track { width: 100%; height: 6px; border-radius: 9999px; background: rgba(148,163,184,0.22); overflow: hidden; margin-top: 8px; }',
       '.zr-prog-fill { height: 100%; background: var(--primary, #38BDF8); width: 0%; transition: width 200ms ease; }',
       '#zr-nav-item-app-zr, #zr-sidebar-item-app-zr { cursor: pointer; }',
       '#zr-sidebar-item-app-zr.zr-active { background: var(--sidebar-secondary, rgba(56,189,248,0.16)); }',
-      '#zr-application-screen :is(button, select, input, a):focus-visible, #zr-nav-item-app-zr:focus-visible, #zr-sidebar-item-app-zr:focus-visible { outline: 2px solid #38BDF8 !important; outline-offset: 2px; }',
+      '#zr-application-screen :is(button, select, input, a):focus-visible, #zr-nav-item-app-zr:focus-visible, #zr-sidebar-item-app-zr:focus-visible { outline: 2px solid #0284C7 !important; outline-offset: 2px; }',
+      'html.dark #zr-application-screen :is(button, select, input, a):focus-visible, html.dark #zr-nav-item-app-zr:focus-visible, html.dark #zr-sidebar-item-app-zr:focus-visible { outline-color: #38BDF8 !important; }',
       '#zr-application-screen :is(button, select, input):disabled { cursor: not-allowed; }',
       '@media (prefers-reduced-motion: reduce) { #zr-application-screen, #zr-application-screen * { transition: none !important; animation: none !important; } }',
     ].join('\n');
@@ -888,15 +943,18 @@
     return n;
   }
 
-  function makeSwitch(id, checked, onToggle) {
+  function makeSwitch(id, checked, onToggle, titleId, descId) {
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.id = id;
     btn.className = 'zr-switch ' + (checked ? 'bg-primary' : 'bg-secondary');
     btn.setAttribute('role', 'switch');
     btn.setAttribute('aria-checked', checked ? 'true' : 'false');
+    if (titleId) btn.setAttribute('aria-labelledby', titleId);
+    if (descId) btn.setAttribute('aria-describedby', descId);
     btn.appendChild(el('span', 'zr-switch-knob'));
     btn.addEventListener('click', function () {
+      if (btn.disabled) return;
       var next = btn.getAttribute('aria-checked') !== 'true';
       syncSwitchState(btn, next);
       onToggle(next);
@@ -1172,7 +1230,7 @@
     }
   }
 
-  // ---- Render All 5 Sections inside #zr-application-settings-anchor (matching Antigravity F1/D1/E1/TH/TZ classes) ----
+  // Render Application ZR sections inside #zr-application-settings-anchor.
   var BTN_SECONDARY = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none cursor-pointer justify-center disabled:opacity-50 disabled:cursor-not-allowed bg-secondary text-secondary-foreground hover:text-foreground border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
   var BTN_PRIMARY = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none cursor-pointer justify-center disabled:opacity-50 disabled:cursor-not-allowed bg-primary text-primary-foreground hover:opacity-90 shadow-sm border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
   var BTN_DANGER = 'agy-button agy-button-sm inline-flex items-center font-medium transition-colors select-none cursor-pointer justify-center disabled:opacity-50 disabled:cursor-not-allowed bg-red-500 hover:bg-red-600 text-white border-none h-7 text-base rounded-md gap-1.5 px-2.5 shrink-0 whitespace-nowrap';
@@ -1512,7 +1570,7 @@
       var sw1 = makeSwitch('zr-bar-perm-switch', readLsBool(TOOLBAR_KEYS.hidePermissions), function (val) {
         writeLsBool(TOOLBAR_KEYS.hidePermissions, val);
         applyToolbarAttrs();
-      });
+      }, 'zr-bar-perm-title', 'zr-bar-perm-desc');
       sw1.setAttribute('data-testid', 'zr-hide-permissions-switch');
       row1.appendChild(sw1);
 
@@ -1520,7 +1578,7 @@
       var sw2 = makeSwitch('zr-bar-voice-switch', readLsBool(TOOLBAR_KEYS.hideVoice), function (val) {
         writeLsBool(TOOLBAR_KEYS.hideVoice, val);
         applyToolbarAttrs();
-      });
+      }, 'zr-bar-voice-title', 'zr-bar-voice-desc');
       sw2.setAttribute('data-testid', 'zr-hide-voice-switch');
       row2.appendChild(sw2);
 
@@ -1590,7 +1648,7 @@
         var cur = readPowerState();
         cur.stopOnSwipe = val;
         writePowerState(cur);
-      });
+      }, 'zr-pwr-swipe-title', 'zr-pwr-swipe-desc');
       swSwipe.setAttribute('data-testid', 'zr-stop-on-swipe-switch');
       row2.appendChild(swSwipe);
 
@@ -1599,7 +1657,7 @@
         var cur = readPowerState();
         cur.keepAwakeAlways = val;
         writePowerState(cur);
-      });
+      }, 'zr-pwr-wake-title', 'zr-pwr-wake-desc');
       swWake.setAttribute('data-testid', 'zr-wake-lock-switch');
       row3.appendChild(swWake);
 
@@ -1649,6 +1707,94 @@
     setTextIfChanged(document.getElementById('zr-pwr-stop-btn'), tCopy('pwrStopExit'));
   }
 
+  function readRobotState() {
+    try {
+      if (window.Android && typeof window.Android.getZrRobotState === 'function') {
+        var raw = window.Android.getZrRobotState();
+        if (raw) return JSON.parse(raw);
+      }
+    } catch (_) {}
+    return { installed: false, pluginEnabled: false, robotEnabled: false, phase: 'idle' };
+  }
+
+  function writeRobotEnabled(val) {
+    try {
+      if (window.Android && typeof window.Android.setZrRobotEnabled === 'function') {
+        window.Android.setZrRobotEnabled(!!val);
+      }
+    } catch (_) {}
+    try {
+      window.dispatchEvent(new CustomEvent('zr-robot-toggle', { detail: { enabled: !!val } }));
+    } catch (_) {}
+  }
+
+  function readBandState() {
+    try {
+      if (window.Android && typeof window.Android.getPonytailBandState === 'function') {
+        var raw = window.Android.getPonytailBandState();
+        if (raw) return JSON.parse(raw);
+      }
+    } catch (_) {}
+    return { installed: false, enabled: false, bandVisible: false, mode: 'full' };
+  }
+
+  function writeBandVisible(val) {
+    try {
+      if (window.Android && typeof window.Android.setPonytailBandOverride === 'function') {
+        var cur = readBandState();
+        window.Android.setPonytailBandOverride((cur && cur.mode) ? cur.mode : 'full', !!val);
+      }
+    } catch (_) {}
+    try {
+      window.dispatchEvent(new CustomEvent('zr-band-toggle', { detail: { visible: !!val } }));
+    } catch (_) {}
+  }
+
+  function renderRobotSection(anchor) {
+    var st = readRobotState();
+    var bst = readBandState();
+    var bandReady = !!(bst.installed && bst.enabled);
+    var sec = document.getElementById('zr-settings-robot-section');
+    if (!sec) {
+      var sh = makeSectionShell('zr-settings-robot-section', 'zr-robot-h3');
+      var row = makeRowShell('zr-robot-title', 'zr-robot-desc');
+      var sw = makeSwitch('zr-robot-switch', !!st.robotEnabled, function (val) {
+        writeRobotEnabled(val);
+        renderRobotSection(anchor);
+      }, 'zr-robot-title', 'zr-robot-desc');
+      sw.setAttribute('data-testid', 'zr-robot-switch');
+      row.appendChild(sw);
+      sh.card.appendChild(row);
+
+      var bandRow = makeRowShell('zr-band-title', 'zr-band-desc');
+      var bandSw = makeSwitch('zr-band-switch', !!(bandReady && bst.bandVisible), function (val) {
+        writeBandVisible(val);
+        renderRobotSection(anchor);
+      }, 'zr-band-title', 'zr-band-desc');
+      bandSw.setAttribute('data-testid', 'zr-band-switch');
+      bandRow.appendChild(bandSw);
+      sh.card.appendChild(bandRow);
+
+      anchor.appendChild(sh.sec);
+    }
+    setTextIfChanged(document.getElementById('zr-robot-h3'), tCopy('robotSection'));
+    setTextIfChanged(document.getElementById('zr-robot-title'), tCopy('robotTitle'));
+    var desc = st.installed && st.pluginEnabled
+      ? tCopy('robotDesc')
+      : (tCopy('robotDesc') + ' ' + tCopy('robotNeedPlugin'));
+    setTextIfChanged(document.getElementById('zr-robot-desc'), desc);
+    syncSwitchState(document.getElementById('zr-robot-switch'), !!st.robotEnabled);
+
+    setTextIfChanged(document.getElementById('zr-band-title'), tCopy('bandTitle'));
+    var bDesc = bandReady
+      ? tCopy('bandDesc')
+      : (tCopy('bandDesc') + ' ' + tCopy('bandNeedPlugin'));
+    setTextIfChanged(document.getElementById('zr-band-desc'), bDesc);
+    var bandSwEl = document.getElementById('zr-band-switch');
+    if (bandSwEl) bandSwEl.disabled = !bandReady;
+    syncSwitchState(bandSwEl, !!(bandReady && bst.bandVisible));
+  }
+
   function refreshApplicationScreenContent() {
     ensureNavHooks();
     if (!appScreenOpen) return;
@@ -1661,6 +1807,7 @@
     renderUpdatesSection(anchor);
     renderBackupSection(anchor);
     renderToolbarSection(anchor);
+    renderRobotSection(anchor);
     renderPowerSection(anchor);
   }
 

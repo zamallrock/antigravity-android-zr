@@ -257,6 +257,8 @@ jobs:
                   "assets/web/index.html",
                   "assets/web/zr/bridge.js",
                   "assets/web/zr/zr_settings.js",
+                  "assets/web/zr/zr_band.js",
+                  "assets/web/zr/zr_robot.js",
                   "assets/env/bootstrap.tar.gz",
               ):
                   assert req in names, f"Missing APK entry: {req}"

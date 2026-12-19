@@ -299,9 +299,8 @@ jobs:
           VER="${{ steps.detect.outputs.version }}"
           SHA="${{ steps.verify_apk.outputs.sha256 }}"
           APK="dist/Antigravity-ZR-Android-v${VER}.apk"
+          NOTES="$(printf 'Automated build synced with official Google Antigravity v%s (Linux ARM64). In-place OTA upgrade keeps all chats, login tokens, and installed packages intact.\n\nSHA-256: %s\n' "$VER" "$SHA")"
           gh release create "v${VER}" "$APK" \
             --latest \
             --title "Antigravity ZR v${VER}" \
-            --notes "Automated build synced with official Google Antigravity v${VER} (Linux ARM64). In-place OTA upgrade keeps all chats, login tokens, and installed packages intact.
-
-SHA-256: ${SHA}"
+            --notes "$NOTES"

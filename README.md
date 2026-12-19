@@ -31,6 +31,8 @@ Grab the latest APK from [Releases](https://github.com/zamallrock/antigravity-an
 | Package ID | `com.agy.zr` |
 | Engine port | `127.0.0.1:45167` |
 
+> **Google Play Protect note:** Like Termux, this APK intentionally targets Android 9 (`targetSdkVersion 28`) so `bash`, `pkg`, and ARM64 plugin binaries can execute from app storage without root. On Android 14+, if Play Protect warns that the app was built for an older version of Android, tap **Install anyway**.
+
 ## Features
 
 ### Official engine, native on Android
@@ -61,7 +63,9 @@ The Go engine gets a `GOMEMLIMIT` based on the phone's RAM:
 When the app is in the background with no agent activity, the engine stops after the idle timeout you pick.
 
 ### Plugin marketplace
-The Marketplace includes a **Built for Antigravity ZR** shelf with six native ARM64 plugins (ZR GitHub, ZR Remotion, ZR Video 3D, ZR PeakCut, ZR Craft Anything, ZR Office). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
+The Marketplace includes a **Built for Antigravity ZR** shelf with seven native ARM64 plugins (ZR GitHub, ZR Remotion, ZR Video 3D, ZR PeakCut, ZR Craft Anything, ZR Office, ZR Ponytail). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
+
+When **ZR Ponytail** is enabled, a compact 1-line **ZR Ponytail Band** appears above the chat composer showing the active mode (`LITE`, `FULL`, `ULTRA`, `OFF`), live token usage from `transcript.jsonl`, turn count, reuse ratio, and quick shortcuts (`Review`, `Audit`, `Debt`, `Help`, `Hide`). When the plugin is not installed or disabled, the Band stays dormant with zero DOM or RAM overhead.
 
 ### Permissions on demand
 At startup the app only asks for notification permission (Android 13+). It asks for storage permission only when you export a backup to `Download/`.
@@ -117,11 +121,18 @@ bash build.sh --version 2.42.0-zr3
 | `app/src/main/java/com/agy/zr/ui/` | WebView host, splash overlay, local asset server |
 | `app/src/main/java/com/agy/zr/update/` | GitHub Releases OTA checker and APK installer provider |
 | `app/src/main/res/` | Adaptive launcher icons, splash logo, notification icon |
-| `web/zr/` | Injected `bridge.js` and `zr_settings.js` (Application ZR UI) |
+| `web/zr/` | Injected `bridge.js`, `zr_settings.js` (Application ZR UI), and `zr_band.js` (ZR Ponytail Band) |
 | `patches/` | Fail-closed AOT binary patcher for `language_server` |
 | `env/` | Termux bootstrap prefix rewriter (`com.termux` -> `com.agy.zr`) |
 | `config/app.env` | App metadata, package ID, port, and catalog URL |
 | `.github/workflows/` | Automated daily build and release workflow |
+
+## Credits
+
+- [Google Antigravity](https://antigravity.google): official Linux ARM64 `language_server` and Web UI.
+- [Yhoanes/antigravity-android](https://github.com/Yhoanes/antigravity-android): inspiration for the native non-root Android ARM64 porting approach without PRoot or QEMU.
+- [Termux](https://github.com/termux/termux-packages) and [termux-glibc](https://packages.termux.dev/apt/termux-glibc/): Bionic userspace bootstrap and Android-compatible glibc libraries.
+- [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail): inspiration for the optional ZR Ponytail Band above the chat input.
 
 ## License
 

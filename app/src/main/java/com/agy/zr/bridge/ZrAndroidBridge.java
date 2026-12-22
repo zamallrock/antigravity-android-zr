@@ -16,7 +16,6 @@ import android.provider.Settings;
 import android.system.Os;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
-import android.widget.Toast;
 
 import com.agy.zr.BuildConfig;
 import com.agy.zr.R;
@@ -44,6 +43,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -53,9 +54,10 @@ public final class ZrAndroidBridge {
 
     private static final String TAG = "ZrAndroidBridge";
     private static final String PREFS = "zr_prefs";
+    private static final ExecutorService ASYNC_IO = Executors.newFixedThreadPool(2);
 
     private static final String[] KNOWN_ZR_PLUGINS = {
-            "github", "agy-remotion", "agy-video-studio", "peakcut", "craft-anything", "agy-office-studio"
+            "github", "zr-remotion", "zr-video-studio", "peakcut", "craft-anything", "zr-office", "zr-ponytail", "zr-theme"
     };
 
     private final MainActivity activity;
@@ -65,6 +67,12 @@ public final class ZrAndroidBridge {
     private volatile String cachedCatalogJson = null;
     private volatile long cachedCatalogAtMs = 0L;
     private volatile boolean provenanceBackfilled = false;
+    private volatile long cachedCfgMtime = -1L;
+    private volatile long cachedCfgLen = -1L;
+    private volatile JSONObject cachedCfgObj = null;
+    private volatile long cachedRobotStateMtime = -1L;
+    private volatile long cachedRobotStateLen = -1L;
+    private volatile String cachedRobotStateRaw = null;
 
     public ZrAndroidBridge(MainActivity activity) {
         this.activity = activity;
@@ -151,9 +159,13 @@ public final class ZrAndroidBridge {
     public void openAppSettings(String token) {
         if (!isAuthorized(token)) return;
         activity.runOnUiThread(() -> {
-            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + activity.getPackageName()));
-            activity.startActivity(i);
+            try {
+                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + activity.getPackageName()));
+                activity.startActivity(i);
+            } catch (Throwable t) {
+                Log.w(TAG, "openAppSettings failed: " + t.getMessage());
+            }
         });
     }
 
@@ -265,21 +277,7 @@ public final class ZrAndroidBridge {
     @JavascriptInterface
     public String exportBackup(String token, boolean conv, boolean skills, boolean proj) {
         if (!isAuthorized(token)) return "{\"ok\":false,\"error\":\"unauthorized\"}";
-        activity.runWithStoragePermission(() -> {
-            BackupManager bm = new BackupManager(activity);
-            bm.exportBackupAsync(conv, skills, proj, stateJson -> {
-                activity.pushBackupStateToWeb(stateJson);
-                try {
-                    JSONObject o = new JSONObject(stateJson);
-                    if ("done".equals(o.optString("phase")) && !o.optString("lastPath").isEmpty()) {
-                        String name = new File(o.optString("lastPath")).getName();
-                        activity.runOnUiThread(() -> Toast.makeText(
-                                activity, "Backup saved: " + name, Toast.LENGTH_LONG).show());
-                    }
-                } catch (Throwable ignored) {
-                }
-            });
-        });
+        activity.openBackupExportPicker(conv, skills, proj);
         return "{\"ok\":true,\"started\":true}";
     }
 
@@ -378,15 +376,42 @@ public final class ZrAndroidBridge {
         }
     }
 
+    private static boolean isAllowedPluginArchiveUrl(String rawUrl, boolean isRedirect) {
+        if (rawUrl == null || rawUrl.isEmpty()) return false;
+        String lower = rawUrl.toLowerCase(Locale.US);
+        if (lower.contains("..") || lower.contains("%2e") || lower.contains("%2f") || lower.contains("\\")) {
+            return false;
+        }
+        try {
+            URL u = new URL(rawUrl);
+            if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+            String host = u.getHost() != null ? u.getHost().toLowerCase(Locale.US) : "";
+            String path = u.getPath() != null ? u.getPath() : "";
+            if ("raw.githubusercontent.com".equals(host) || "github.com".equals(host)) {
+                return path.startsWith("/zamallrock/");
+            }
+            if (isRedirect && ("objects.githubusercontent.com".equals(host)
+                    || "release-assets.githubusercontent.com".equals(host)
+                    || "codeload.github.com".equals(host))) {
+                return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     @JavascriptInterface
     public String installMarketplacePlugin(String token, String pluginName, String archiveUrl,
                                            String customizationId, String marketplace, String version) {
         if (!isAuthorized(token)) return "{\"success\":false,\"message\":\"unauthorized\"}";
-        if (pluginName == null || !pluginName.matches("[a-zA-Z0-9._-]+")) {
+        if (pluginName == null
+                || !pluginName.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}")
+                || pluginName.contains("..")) {
             return "{\"success\":false,\"message\":\"invalid plugin name\"}";
         }
-        if (archiveUrl == null || (!archiveUrl.startsWith("https://") && !archiveUrl.startsWith("file:///storage/emulated/0/"))) {
-            return "{\"success\":false,\"message\":\"invalid archive URL\"}";
+        if (!isAllowedPluginArchiveUrl(archiveUrl, false)) {
+            return "{\"success\":false,\"message\":\"disallowed archive origin\"}";
         }
         File tempZip = null;
         File stageDir = null;
@@ -394,42 +419,51 @@ public final class ZrAndroidBridge {
             File pluginsRoot = new File(new File(paths.geminiDir(), "config"), "plugins");
             pluginsRoot.mkdirs();
             File targetDir = new File(pluginsRoot, pluginName);
+            if (!pluginsRoot.getCanonicalFile().equals(targetDir.getCanonicalFile().getParentFile())) {
+                return "{\"success\":false,\"message\":\"invalid plugin target\"}";
+            }
             File stageBase = new File(paths.cacheDir(), "plugin_stage");
             stageBase.mkdirs();
             tempZip = new File(stageBase, pluginName + "-" + System.currentTimeMillis() + ".zip");
 
             byte[] buf = new byte[65536];
-            if (archiveUrl.startsWith("file://")) {
-                File srcZip = new File(Uri.parse(archiveUrl).getPath());
-                if (!srcZip.isFile()) {
-                    throw new IllegalStateException("Local plugin archive not found: " + srcZip.getAbsolutePath());
-                }
-                try (InputStream in = new BufferedInputStream(new FileInputStream(srcZip), 65536);
-                     BufferedOutputStream zipOut = new BufferedOutputStream(new FileOutputStream(tempZip), 65536)) {
-                    int n;
-                    while ((n = in.read(buf)) != -1) zipOut.write(buf, 0, n);
-                    zipOut.flush();
-                }
-            } else {
-                // Download full ZIP to cache first so partial network failures never touch plugins/.
-                HttpURLConnection conn = (HttpURLConnection) new URL(archiveUrl).openConnection();
-                conn.setInstanceFollowRedirects(true);
+            // Download full ZIP to cache with validated redirects so partial failures never touch plugins/.
+            String curUrl = archiveUrl;
+            HttpURLConnection conn = null;
+            for (int hop = 0; hop < 6; hop++) {
+                conn = (HttpURLConnection) new URL(curUrl).openConnection();
+                conn.setInstanceFollowRedirects(false);
                 conn.setConnectTimeout(15_000);
                 conn.setReadTimeout(60_000);
                 conn.setRequestProperty("User-Agent", "Antigravity-ZR/" + BuildConfig.VERSION_NAME);
                 int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (loc == null || loc.isEmpty()) throw new IllegalStateException("Empty redirect");
+                    String next = new URL(new URL(curUrl), loc).toString();
+                    if (!isAllowedPluginArchiveUrl(next, true)) {
+                        throw new IllegalStateException("Disallowed redirect origin");
+                    }
+                    curUrl = next;
+                    continue;
+                }
                 if (code != 200) {
                     conn.disconnect();
+                    conn = null;
                     throw new IllegalStateException("Plugin download HTTP " + code);
                 }
-                try (InputStream in = new BufferedInputStream(conn.getInputStream(), 65536);
-                     BufferedOutputStream zipOut = new BufferedOutputStream(new FileOutputStream(tempZip), 65536)) {
-                    int n;
-                    while ((n = in.read(buf)) != -1) zipOut.write(buf, 0, n);
-                    zipOut.flush();
-                } finally {
-                    conn.disconnect();
-                }
+                break;
+            }
+            if (conn == null) throw new IllegalStateException("Too many redirects");
+            try (InputStream in = new BufferedInputStream(conn.getInputStream(), 65536);
+                 BufferedOutputStream zipOut = new BufferedOutputStream(new FileOutputStream(tempZip), 65536)) {
+                int n;
+                while ((n = in.read(buf)) != -1) zipOut.write(buf, 0, n);
+                zipOut.flush();
+            } finally {
+                conn.disconnect();
             }
 
             // Extract completely into a hidden sibling staging dir, then rename atomically so
@@ -439,9 +473,16 @@ public final class ZrAndroidBridge {
             stageDir.mkdirs();
             String canonRoot = stageDir.getCanonicalPath() + File.separator;
 
+            int zipEntries = 0;
+            long zipBytes = 0L;
+            final int maxPluginEntries = 10_000;
+            final long maxPluginBytes = 512L * 1024L * 1024L;
             try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(tempZip), 65536))) {
                 ZipEntry e;
                 while ((e = zis.getNextEntry()) != null) {
+                    if (++zipEntries > maxPluginEntries) {
+                        throw new IllegalStateException("Plugin archive exceeds entry limit");
+                    }
                     String name = e.getName().replaceFirst("^/+", "");
                     if (name.isEmpty() || name.contains("..")) continue;
                     if (name.startsWith(pluginName + "/")) {
@@ -457,7 +498,13 @@ public final class ZrAndroidBridge {
                         if (p != null) p.mkdirs();
                         try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out), 65536)) {
                             int n;
-                            while ((n = zis.read(buf)) != -1) bos.write(buf, 0, n);
+                            while ((n = zis.read(buf)) != -1) {
+                                zipBytes += n;
+                                if (zipBytes > maxPluginBytes) {
+                                    throw new IllegalStateException("Plugin archive exceeds uncompressed size limit");
+                                }
+                                bos.write(buf, 0, n);
+                            }
                             bos.flush();
                         }
                         if (name.startsWith("bin/") || name.contains("/bin/") || name.endsWith(".sh")) {
@@ -471,15 +518,26 @@ public final class ZrAndroidBridge {
                 }
             }
 
-            RuntimeInstaller.deleteRecursive(targetDir);
+            File backupDir = new File(pluginsRoot, ".zr-bak-" + pluginName);
+            RuntimeInstaller.deleteRecursive(backupDir);
+            boolean movedOld = targetDir.exists() && targetDir.renameTo(backupDir);
+            if (!movedOld && targetDir.exists()) {
+                RuntimeInstaller.deleteRecursive(targetDir);
+            }
             if (!stageDir.renameTo(targetDir)) {
+                if (movedOld && backupDir.exists()) {
+                    backupDir.renameTo(targetDir);
+                }
                 throw new IllegalStateException("Failed to activate staged plugin " + pluginName);
             }
             stageDir = null;
+            if (backupDir.exists()) {
+                RuntimeInstaller.deleteRecursive(backupDir);
+            }
 
             runPluginInstallScript(targetDir);
             String resolvedVersion = resolvePluginVersion(targetDir, version);
-            recordInstalledPluginProvenance(pluginName, customizationId, marketplace, resolvedVersion);
+            recordInstalledPluginProvenance(pluginName, customizationId, marketplace, resolvedVersion, true);
 
             JSONObject ok = new JSONObject();
             ok.put("success", true);
@@ -502,6 +560,7 @@ public final class ZrAndroidBridge {
             ProcessBuilder pb = new ProcessBuilder("/system/bin/sh", script.getAbsolutePath());
             pb.directory(targetDir);
             pb.redirectErrorStream(true);
+            pb.redirectOutput(new File("/dev/null"));
             Map<String, String> env = pb.environment();
             String home = paths.filesDir().getAbsolutePath();
             String prefix = paths.usrDir().getAbsolutePath();
@@ -510,12 +569,26 @@ public final class ZrAndroidBridge {
             env.put("PATH", prefix + "/bin:/system/bin");
             Process proc = pb.start();
             try {
+                try { proc.getOutputStream().close(); } catch (Throwable ignored) {}
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     if (!proc.waitFor(15L, TimeUnit.SECONDS)) {
                         proc.destroy();
+                        if (!proc.waitFor(2L, TimeUnit.SECONDS) && proc.isAlive()) {
+                            proc.destroyForcibly();
+                        }
                     }
                 } else {
+                    Thread killer = new Thread(() -> {
+                        try {
+                            Thread.sleep(15_000L);
+                            proc.destroy();
+                        } catch (InterruptedException ignored) {
+                        }
+                    }, "ZrPluginInstallWatchdog");
+                    killer.setDaemon(true);
+                    killer.start();
                     proc.waitFor();
+                    killer.interrupt();
                 }
             } finally {
                 try { proc.getInputStream().close(); } catch (Throwable ignored) {}
@@ -543,7 +616,7 @@ public final class ZrAndroidBridge {
     }
 
     private synchronized void recordInstalledPluginProvenance(
-            String pluginName, String customizationId, String marketplace, String version) {
+            String pluginName, String customizationId, String marketplace, String version, boolean forceEnable) {
         try {
             File configDir = new File(paths.geminiDir(), "config");
             configDir.mkdirs();
@@ -568,7 +641,9 @@ public final class ZrAndroidBridge {
             if (entry == null) {
                 entry = new JSONObject();
             }
-            entry.put("enabled", true);
+            if (forceEnable || !entry.has("enabled")) {
+                entry.put("enabled", true);
+            }
             JSONObject from = new JSONObject();
             from.put("id", (customizationId != null && !customizationId.isEmpty())
                     ? customizationId : ("antigravity-android-zr/plugin/" + pluginName));
@@ -625,7 +700,7 @@ public final class ZrAndroidBridge {
                 }
                 if (!existingId.startsWith("antigravity-android-zr/")) {
                     String ver = resolvePluginVersion(pDir, "");
-                    recordInstalledPluginProvenance(name, "antigravity-android-zr/plugin/" + name, "antigravity-android-zr", ver);
+                    recordInstalledPluginProvenance(name, "antigravity-android-zr/plugin/" + name, "antigravity-android-zr", ver, false);
                 }
             }
         } catch (Throwable t) {
@@ -644,6 +719,31 @@ public final class ZrAndroidBridge {
     }
 
     @JavascriptInterface
+    public void installMarketplacePluginAsync(String token, String callbackId, String pluginName, String archiveUrl,
+                                              String customizationId, String marketplace, String version) {
+        if (!isAuthorized(token)) {
+            activity.resolveAsyncBridgeCallback(callbackId, "{\"success\":false,\"message\":\"unauthorized\"}");
+            return;
+        }
+        ASYNC_IO.execute(() -> {
+            String out = installMarketplacePlugin(token, pluginName, archiveUrl, customizationId, marketplace, version);
+            activity.resolveAsyncBridgeCallback(callbackId, out);
+        });
+    }
+
+    @JavascriptInterface
+    public void fetchPluginsCatalogAsync(String token, String callbackId) {
+        if (!isAuthorized(token)) {
+            activity.resolveAsyncBridgeCallback(callbackId, "");
+            return;
+        }
+        ASYNC_IO.execute(() -> {
+            String out = fetchPluginsCatalogJson(token);
+            activity.resolveAsyncBridgeCallback(callbackId, out);
+        });
+    }
+
+    @JavascriptInterface
     public String fetchPluginsCatalogJson(String token) {
         if (!isAuthorized(token)) return "";
         backfillExistingZrPlugins();
@@ -653,6 +753,7 @@ public final class ZrAndroidBridge {
             return cached;
         }
         try {
+            final int maxCatalogBytes = 4 * 1024 * 1024;
             HttpURLConnection conn = (HttpURLConnection) new URL(BuildConfig.PLUGINS_CATALOG_URL).openConnection();
             conn.setConnectTimeout(10_000);
             conn.setReadTimeout(15_000);
@@ -663,7 +764,14 @@ public final class ZrAndroidBridge {
                      ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
                     byte[] buf = new byte[8192];
                     int n;
-                    while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+                    int total = 0;
+                    while ((n = in.read(buf)) != -1) {
+                        total += n;
+                        if (total > maxCatalogBytes) {
+                            throw new IllegalStateException("Plugins catalog exceeds 4 MB limit");
+                        }
+                        bos.write(buf, 0, n);
+                    }
                     String body = new String(bos.toByteArray(), StandardCharsets.UTF_8);
                     cachedCatalogJson = body;
                     cachedCatalogAtMs = now;
@@ -694,6 +802,257 @@ public final class ZrAndroidBridge {
             return obj.toString();
         } catch (Throwable t) {
             return "{}";
+        }
+    }
+
+    @JavascriptInterface
+    public String getPonytailBandState(String token) {
+        if (!isAuthorized(token)) return "{\"installed\":false,\"enabled\":false}";
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            File pluginDir = new File(new File(configDir, "plugins"), "zr-ponytail");
+            if (!new File(pluginDir, "plugin.json").isFile()) {
+                return "{\"installed\":false,\"enabled\":false}";
+            }
+            boolean enabled = true;
+            File configFile = new File(configDir, "config.json");
+            if (configFile.isFile() && configFile.length() > 0L && configFile.length() < 524288L) {
+                try {
+                    JSONObject cfg = new JSONObject(readFileUtf8(configFile));
+                    JSONObject plugins = cfg.optJSONObject("plugins");
+                    JSONObject entry = plugins != null ? plugins.optJSONObject("zr-ponytail") : null;
+                    if (entry != null && entry.has("enabled")) {
+                        enabled = entry.optBoolean("enabled", true);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!enabled) {
+                return "{\"installed\":true,\"enabled\":false}";
+            }
+            JSONObject st = new JSONObject();
+            File stateFile = new File(pluginDir, "band-state.json");
+            if (stateFile.isFile() && stateFile.length() > 0L && stateFile.length() < 16384L) {
+                try {
+                    String raw = readFileUtf8(stateFile).trim();
+                    if (raw.startsWith("{")) {
+                        st = new JSONObject(raw);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            st.put("installed", true);
+            st.put("enabled", true);
+            if (!st.has("mode")) st.put("mode", "full");
+            if (!st.has("bandVisible")) st.put("bandVisible", true);
+            if (!st.has("turns")) st.put("turns", 0);
+            if (!st.has("reusePercent")) st.put("reusePercent", 0);
+            if (!st.has("agentTimeSec")) st.put("agentTimeSec", 0);
+            if (!st.has("testsStatus")) st.put("testsStatus", "none");
+            if (!st.has("inputTokens")) st.put("inputTokens", 0);
+            if (!st.has("outputTokens")) st.put("outputTokens", 0);
+            if (!st.has("cacheReadTokens")) st.put("cacheReadTokens", 0);
+            if (!st.has("totalTokens")) st.put("totalTokens", 0);
+            return st.toString();
+        } catch (Throwable t) {
+            return "{\"installed\":false,\"enabled\":false}";
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String setPonytailBandOverride(String token, String mode, boolean bandVisible) {
+        if (!isAuthorized(token)) return "{\"installed\":false,\"enabled\":false}";
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            File pluginDir = new File(new File(configDir, "plugins"), "zr-ponytail");
+            if (!new File(pluginDir, "plugin.json").isFile()) {
+                return "{\"installed\":false,\"enabled\":false}";
+            }
+            String normMode = mode == null ? "" : mode.trim().toLowerCase(Locale.US);
+            if (!normMode.isEmpty()
+                    && !"lite".equals(normMode)
+                    && !"full".equals(normMode)
+                    && !"ultra".equals(normMode)
+                    && !"off".equals(normMode)) {
+                normMode = "";
+            }
+            long seq = System.currentTimeMillis();
+            JSONObject ov = new JSONObject();
+            ov.put("seq", seq);
+            if (!normMode.isEmpty()) ov.put("mode", normMode);
+            ov.put("bandVisible", bandVisible);
+            writeFileAtomic(new File(pluginDir, "ui-override.json"), ov.toString());
+
+            // Mirror immediately into band-state.json so the UI updates with zero lag.
+            File stateFile = new File(pluginDir, "band-state.json");
+            JSONObject st = new JSONObject();
+            if (stateFile.isFile() && stateFile.length() > 0L && stateFile.length() < 16384L) {
+                try {
+                    String raw = readFileUtf8(stateFile).trim();
+                    if (raw.startsWith("{")) st = new JSONObject(raw);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!normMode.isEmpty()) st.put("mode", normMode);
+            else if (!st.has("mode")) st.put("mode", "full");
+            st.put("bandVisible", bandVisible);
+            st.put("updatedAtMs", seq);
+            writeFileAtomic(stateFile, st.toString());
+            return getPonytailBandState(token);
+        } catch (Throwable t) {
+            Log.w(TAG, "setPonytailBandOverride failed: " + t.getMessage());
+            return getPonytailBandState(token);
+        }
+    }
+
+    private JSONObject readCachedConfigJson(File configFile) {
+        if (configFile == null || !configFile.isFile()) return null;
+        long len = configFile.length();
+        if (len <= 0L || len >= 524288L) return null;
+        long mtime = configFile.lastModified();
+        JSONObject cur = cachedCfgObj;
+        if (cur != null && mtime == cachedCfgMtime && len == cachedCfgLen) {
+            return cur;
+        }
+        try {
+            JSONObject parsed = new JSONObject(readFileUtf8(configFile));
+            cachedCfgMtime = mtime;
+            cachedCfgLen = len;
+            cachedCfgObj = parsed;
+            return parsed;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @JavascriptInterface
+    public String getZrRobotState(String token) {
+        if (!isAuthorized(token)) {
+            return "{\"installed\":false,\"pluginEnabled\":false,\"robotEnabled\":false,\"phase\":\"idle\"}";
+        }
+        try {
+            SharedPreferences sp = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+            boolean robotEnabled = sp.getBoolean("zr_robot_enabled", true);
+
+            File configDir = new File(paths.geminiDir(), "config");
+            File pluginDir = new File(new File(configDir, "plugins"), "zr-theme");
+            boolean installed = new File(pluginDir, "plugin.json").isFile();
+            boolean pluginEnabled = installed;
+
+            if (installed) {
+                JSONObject cfg = readCachedConfigJson(new File(configDir, "config.json"));
+                JSONObject plugins = cfg != null ? cfg.optJSONObject("plugins") : null;
+                JSONObject entry = plugins != null ? plugins.optJSONObject("zr-theme") : null;
+                if (entry != null && entry.has("enabled")) {
+                    pluginEnabled = entry.optBoolean("enabled", true);
+                }
+            }
+
+            JSONObject out = new JSONObject();
+            if (installed && pluginEnabled && robotEnabled) {
+                File stateFile = new File(pluginDir, "robot-state.json");
+                if (stateFile.isFile()) {
+                    long slen = stateFile.length();
+                    if (slen > 0L && slen < 8192L) {
+                        long smtime = stateFile.lastModified();
+                        String raw = (smtime == cachedRobotStateMtime && slen == cachedRobotStateLen)
+                                ? cachedRobotStateRaw
+                                : null;
+                        if (raw == null) {
+                            try {
+                                raw = readFileUtf8(stateFile).trim();
+                                cachedRobotStateMtime = smtime;
+                                cachedRobotStateLen = slen;
+                                cachedRobotStateRaw = raw;
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        if (raw != null && raw.startsWith("{")) {
+                            try {
+                                out = new JSONObject(raw);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                }
+            }
+            File liveAsset = (installed && pluginEnabled) ? getZrRobotAssetFile() : null;
+            File homeAsset = (installed && pluginEnabled) ? getZrHomeAssetFile() : null;
+            out.put("installed", installed);
+            out.put("pluginEnabled", pluginEnabled);
+            out.put("robotEnabled", robotEnabled);
+            out.put("hasLiveAsset", liveAsset != null);
+            out.put("hasHomeAsset", homeAsset != null);
+            out.put("assetMtime", liveAsset != null ? liveAsset.lastModified() : 0L);
+            out.put("homeMtime", homeAsset != null ? homeAsset.lastModified() : 0L);
+            if (!out.has("phase")) out.put("phase", "idle");
+            if (!out.has("tool")) out.put("tool", "");
+            if (!out.has("turns")) out.put("turns", 0);
+            if (!out.has("updatedAtMs")) out.put("updatedAtMs", 0L);
+            return out.toString();
+        } catch (Throwable t) {
+            return "{\"installed\":false,\"pluginEnabled\":false,\"robotEnabled\":false,\"hasLiveAsset\":false,\"hasHomeAsset\":false,\"phase\":\"idle\"}";
+        }
+    }
+
+    public File getZrRobotAssetFile() {
+        File f = getZrThemeAsset("live-zr-2b.webp");
+        if (f != null) return f;
+        f = getZrThemeAsset("chat-zr-2b.webp");
+        return f != null ? f : getZrThemeAsset("chat-robot-2b.webp");
+    }
+
+    public File getZrRobotThinkAssetFile() {
+        File f = getZrThemeAsset("live-zr-2b-think.webp");
+        return f != null ? f : getZrThemeAsset("chat-robot-2b-think.webp");
+    }
+
+    public File getZrHomeAssetFile() {
+        File f = getZrThemeAsset("home-zr-0-mobile.webp");
+        if (f != null) return f;
+        f = getZrThemeAsset("home-zr-0.webp");
+        return f != null ? f : getZrThemeAsset("home-robot-0.webp");
+    }
+
+    private File getZrThemeAsset(String filename) {
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            File asset = new File(new File(new File(new File(configDir, "plugins"), "zr-theme"), "assets"), filename);
+            if (asset.isFile() && asset.length() > 1024L && asset.length() < 4194304L) {
+                return asset;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @JavascriptInterface
+    public String setZrRobotEnabled(String token, boolean enabled) {
+        if (!isAuthorized(token)) return getZrRobotState(token);
+        try {
+            activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("zr_robot_enabled", enabled)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+        return getZrRobotState(token);
+    }
+
+    private static void writeFileAtomic(File target, String content) throws Exception {
+        File parent = target.getParentFile();
+        if (parent != null) parent.mkdirs();
+        File tmp = new File(parent, target.getName() + ".tmp." + System.nanoTime());
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+            fos.write(bytes);
+            fos.getFD().sync();
+        }
+        if (!tmp.renameTo(target)) {
+            try (FileOutputStream fos = new FileOutputStream(target)) {
+                fos.write(bytes);
+            }
+            tmp.delete();
         }
     }
 }

@@ -363,16 +363,17 @@ def patch_sigill(elf: GoArm64Elf, apply: bool) -> dict:
 
     base, sz, _ = elf.funcs["runtime.setsig"]
     chunk = bytes(elf.data[base : base + sz])
-    raw_idx = chunk.find(SETSIG_MASK_RAW)
+    raw_count = chunk.count(SETSIG_MASK_RAW)
     patched_idx = chunk.find(SETSIG_MASK_PATCH)
-    if raw_idx < 0 and patched_idx >= 0:
+    if raw_count == 0 and patched_idx >= 0:
         res["setsig_mask"] = "already"
-    elif raw_idx >= 0:
+    elif raw_count == 1:
+        raw_idx = chunk.find(SETSIG_MASK_RAW)
         if apply:
             elf.data[base + raw_idx : base + raw_idx + len(SETSIG_MASK_PATCH)] = SETSIG_MASK_PATCH
         res["setsig_mask"] = "patched"
     else:
-        raise RuntimeError("runtime.setsig sa_mask pattern not found")
+        raise RuntimeError(f"runtime.setsig sa_mask pattern expected 1 match, got {raw_count}")
 
     return res
 

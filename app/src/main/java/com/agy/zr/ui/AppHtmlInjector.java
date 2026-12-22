@@ -68,8 +68,14 @@ public final class AppHtmlInjector {
             sb.append("postNotification:function(t,b,g){return _nb.postNotification(_bt,String(t||''),String(b||''),String(g||''));},");
             sb.append("cancelNotification:function(g){return _nb.cancelNotification(_bt,String(g||''));},");
             sb.append("installMarketplacePlugin:function(n,u,id,mp,v){return _nb.installMarketplacePlugin(_bt,String(n||''),String(u||''),String(id||''),String(mp||''),String(v||''));},");
+            sb.append("installMarketplacePluginAsync:function(cb,n,u,id,mp,v){return _nb.installMarketplacePluginAsync(_bt,String(cb||''),String(n||''),String(u||''),String(id||''),String(mp||''),String(v||''));},");
             sb.append("fetchPluginsCatalogJson:function(){return _nb.fetchPluginsCatalogJson(_bt);},");
-            sb.append("getConfigJson:function(){return _nb.getConfigJson(_bt);}");
+            sb.append("fetchPluginsCatalogAsync:function(cb){return _nb.fetchPluginsCatalogAsync(_bt,String(cb||''));},");
+            sb.append("getConfigJson:function(){return _nb.getConfigJson(_bt);},");
+            sb.append("getPonytailBandState:function(){return _nb.getPonytailBandState(_bt);},");
+            sb.append("setPonytailBandOverride:function(m,v){return _nb.setPonytailBandOverride(_bt,String(m||''),!!v);},");
+            sb.append("getZrRobotState:function(){return _nb.getZrRobotState(_bt);},");
+            sb.append("setZrRobotEnabled:function(e){return _nb.setZrRobotEnabled(_bt,!!e);}");
             sb.append("});");
             sb.append("try{Object.defineProperty(window,'Android',{value:_api,writable:false,configurable:false});}catch(_e2){window.Android=_api;}");
             sb.append("window.AndroidBridge=window.Android;");
@@ -79,17 +85,24 @@ public final class AppHtmlInjector {
             sb.append("window.__APP_CONFIG__=Object.assign(window.__APP_CONFIG__||{}," ).append(appConfig.toString()).append(");");
             sb.append("window.__zrMicCallbacks={};");
             sb.append("window.__zrResolveMic=function(id,st){var fn=window.__zrMicCallbacks[id];if(fn){delete window.__zrMicCallbacks[id];fn(st);}};");
+            sb.append("window.__zrAsyncCallbacks={};");
+            sb.append("window.__zrResolveAsync=function(id,val){var fn=window.__zrAsyncCallbacks[id];if(fn){delete window.__zrAsyncCallbacks[id];fn(val);}};");
             sb.append("window.desktopMic={");
             sb.append("getAccessStatus:function(){try{if(window.Android)return Promise.resolve(window.Android.getMicAccessStatus());}catch(e){}return Promise.resolve('prompt');},");
             sb.append("requestAccess:function(){return new Promise(function(resolve){try{if(window.Android){if(window.Android.getMicAccessStatus()==='granted'){resolve('granted');return;}var id='m_'+Date.now()+'_'+Math.random().toString(36).slice(2);window.__zrMicCallbacks[id]=resolve;window.Android.requestMicAccess(id);return;}}catch(e){}resolve('denied');});},");
             sb.append("openSystemPreferences:function(){try{if(window.Android)window.Android.openAppSettings();}catch(e){}return Promise.resolve();}");
             sb.append("};");
             sb.append("})();</script>");
-            sb.append("<script src=\"/zr/bridge.js\"></script><script src=\"/zr/zr_settings.js\"></script>");
+            long jsBust = System.currentTimeMillis();
+            sb.append("<script src=\"/zr/bridge.js?v=").append(jsBust)
+              .append("\"></script><script src=\"/zr/zr_settings.js?v=").append(jsBust)
+              .append("\"></script><script src=\"/zr/zr_band.js?v=").append(jsBust)
+              .append("\"></script><script src=\"/zr/zr_robot.js?v=").append(jsBust)
+              .append("\"></script>");
 
-            int head = html.indexOf("<head>");
-            if (head >= 0) {
-                int at = head + "<head>".length();
+            java.util.regex.Matcher headMatcher = java.util.regex.Pattern.compile("(?i)<head(?:\\s[^>]*)?>").matcher(html);
+            if (headMatcher.find()) {
+                int at = headMatcher.end();
                 return html.substring(0, at) + "\n" + sb.toString() + html.substring(at);
             }
             return sb.toString() + html;

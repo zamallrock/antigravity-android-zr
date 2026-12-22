@@ -46,7 +46,8 @@ public final class ZrWebViewClient extends WebViewClient {
             }
             return true;
         }
-        return false;
+        // Block non-engine non-http(s) navigation (file://, content://, data:, javascript:).
+        return true;
     }
 
     @Override
@@ -57,6 +58,7 @@ public final class ZrWebViewClient extends WebViewClient {
     }
 
     private static boolean isEngineOrigin(Uri uri) {
+        if (!"http".equalsIgnoreCase(uri.getScheme())) return false;
         String host = uri.getHost();
         if (!"127.0.0.1".equals(host) && !"localhost".equals(host)) return false;
         return uri.getPort() == CoreState.port();

@@ -33,8 +33,8 @@ public final class CoreServerService extends Service {
 
     private static volatile CoreProcessSupervisor supervisor;
     private static volatile CoreServerService activeService;
-    private static volatile boolean mainActivityVisible = true;
-    private static volatile long lastBackgroundedMs = 0L;
+    private static volatile boolean mainActivityVisible = false;
+    private static volatile long lastBackgroundedMs = System.currentTimeMillis();
 
     private final Handler serviceHandler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
@@ -70,9 +70,23 @@ public final class CoreServerService extends Service {
     }
 
     public static void requestStop(Context context) {
-        Intent i = new Intent(context.getApplicationContext(), CoreServerService.class);
-        i.setAction(ACTION_STOP);
-        context.getApplicationContext().startService(i);
+        try {
+            context.getApplicationContext().stopService(
+                    new Intent(context.getApplicationContext(), CoreServerService.class));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isActive() {
+        return activeService != null;
+    }
+
+    /** Stops the core process synchronously before mutating files/.gemini (e.g. backup restore). */
+    public static void stopEngineForMaintenance() {
+        CoreProcessSupervisor sup = supervisor;
+        if (sup != null) {
+            sup.stop();
+        }
     }
 
     public static void syncPowerSettings(Context context) {

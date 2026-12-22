@@ -115,7 +115,7 @@
       closeBtn.setAttribute('aria-label', 'Dismiss update notice');
       closeBtn.textContent = '\u2715';
       closeBtn.style.cssText =
-        'min-width:44px;min-height:44px;background:transparent;color:#9BA4B5;border:1px solid #30363D;' +
+        'min-width:44px;min-height:44px;background:transparent;color:#9BA4B5;border:1px solid #8B949E;' +
         'border-radius:8px;font-size:15px;cursor:pointer;';
       closeBtn.addEventListener('click', function () {
         dismissedVersion = readyVer;
@@ -219,7 +219,46 @@
 
   var origFetch = window.fetch ? window.fetch.bind(window) : null;
 
-  // Load ZR Android plugins catalog from native bridge (no CORS) or GitHub raw fallback.
+  function callNativeAsync(invokeFn, timeoutMs) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var cbId = 'zr_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+      if (!window.__zrAsyncCallbacks) window.__zrAsyncCallbacks = {};
+      if (!window.__zrResolveAsync) {
+        window.__zrResolveAsync = function (id, val) {
+          var fn = window.__zrAsyncCallbacks[id];
+          if (fn) {
+            delete window.__zrAsyncCallbacks[id];
+            fn(val);
+          }
+        };
+      }
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        delete window.__zrAsyncCallbacks[cbId];
+        resolve('');
+      }, timeoutMs || 30000);
+      window.__zrAsyncCallbacks[cbId] = function (val) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(typeof val === 'string' ? val : '');
+      };
+      try {
+        invokeFn(cbId);
+      } catch (_) {
+        if (!done) {
+          done = true;
+          clearTimeout(timer);
+          delete window.__zrAsyncCallbacks[cbId];
+          resolve('');
+        }
+      }
+    });
+  }
+
+  // Load ZR Android plugins catalog from native bridge (no CORS, non-blocking) or GitHub raw fallback.
   function loadZrCatalog() {
     if (catalogPromise) return catalogPromise;
     var url =
@@ -227,12 +266,17 @@
       'https://raw.githubusercontent.com/zamallrock/antigravity-android-zr-plugins/main/catalog.json';
     catalogPromise = (async function () {
       try {
-        if (window.Android && typeof window.Android.fetchPluginsCatalogJson === 'function') {
-          var nativeRaw = window.Android.fetchPluginsCatalogJson();
-          if (nativeRaw && nativeRaw.trim().charAt(0) === '{') {
-            var nativeParsed = JSON.parse(nativeRaw);
-            if (nativeParsed && nativeParsed.search) return nativeParsed;
-          }
+        var nativeRaw = '';
+        if (window.Android && typeof window.Android.fetchPluginsCatalogAsync === 'function') {
+          nativeRaw = await callNativeAsync(function (cbId) {
+            window.Android.fetchPluginsCatalogAsync(cbId);
+          }, 20000);
+        } else if (window.Android && typeof window.Android.fetchPluginsCatalogJson === 'function') {
+          nativeRaw = window.Android.fetchPluginsCatalogJson();
+        }
+        if (nativeRaw && nativeRaw.trim().charAt(0) === '{') {
+          var nativeParsed = JSON.parse(nativeRaw);
+          if (nativeParsed && nativeParsed.search) return nativeParsed;
         }
       } catch (_) {}
       try {
@@ -311,7 +355,7 @@
   async function findZrDetail(id) {
     if (!id) return null;
     var cat = await loadZrCatalog();
-    if (cat && cat.details && cat.details[id]) {
+    if (cat && cat.details && Object.prototype.hasOwnProperty.call(cat.details, id)) {
       return cat.details[id];
     }
     var list = (cat && cat.search && cat.search.customizations) || [];
@@ -321,14 +365,24 @@
 
   async function runZrInstall(id) {
     var hit = await findZrCustomization(id);
-    if (!hit || !window.Android || typeof window.Android.installMarketplacePlugin !== 'function') {
+    if (
+      !hit ||
+      !window.Android ||
+      (typeof window.Android.installMarketplacePluginAsync !== 'function' &&
+        typeof window.Android.installMarketplacePlugin !== 'function')
+    ) {
       return null;
     }
     var pname = String(id).split('/').pop();
     var archiveUrl = (hit.source && hit.source.archive && hit.source.archive.url) || '';
     var mp = hit.marketplace || 'antigravity-android-zr';
     var ver = hit.version || '';
-    var rawOut = window.Android.installMarketplacePlugin(pname, archiveUrl, String(id), mp, ver);
+    var rawOut =
+      typeof window.Android.installMarketplacePluginAsync === 'function'
+        ? await callNativeAsync(function (cbId) {
+            window.Android.installMarketplacePluginAsync(cbId, pname, archiveUrl, String(id), mp, ver);
+          }, 120000)
+        : window.Android.installMarketplacePlugin(pname, archiveUrl, String(id), mp, ver);
     var parsed;
     try {
       parsed = JSON.parse(rawOut);
@@ -371,16 +425,65 @@
 
       var pendingSearch = new Map();
       var userOnMessage = null;
+      var userMsgListeners = [];
       var origSend = ws.send.bind(ws);
+      var origAddEventListener = ws.addEventListener.bind(ws);
+      var origRemoveEventListener = ws.removeEventListener.bind(ws);
+
+      function dispatchMessage(ev) {
+        if (typeof userOnMessage === 'function') {
+          try {
+            userOnMessage.call(ws, ev);
+          } catch (_) {}
+        }
+        if (userMsgListeners.length > 0) {
+          var snap = userMsgListeners.slice();
+          for (var i = 0; i < snap.length; i++) {
+            var entry = snap[i];
+            if (entry.once) {
+              var idx = userMsgListeners.indexOf(entry);
+              if (idx >= 0) userMsgListeners.splice(idx, 1);
+            }
+            try {
+              if (typeof entry.fn === 'function') {
+                entry.fn.call(ws, ev);
+              } else if (entry.fn && typeof entry.fn.handleEvent === 'function') {
+                entry.fn.handleEvent(ev);
+              }
+            } catch (_) {}
+          }
+        }
+      }
 
       function emitSynthetic(frameObj) {
         var dataStr = JSON.stringify(frameObj);
-        if (typeof userOnMessage === 'function') {
-          try {
-            userOnMessage.call(ws, { data: dataStr, type: 'message', target: ws });
-          } catch (_) {}
-        }
+        dispatchMessage({ data: dataStr, type: 'message', target: ws });
       }
+
+      ws.addEventListener = function (type, listener, options) {
+        if (type === 'message' && listener) {
+          var once = !!(options && typeof options === 'object' && options.once);
+          for (var i = 0; i < userMsgListeners.length; i++) {
+            if (userMsgListeners[i].fn === listener) return;
+          }
+          userMsgListeners.push({ fn: listener, once: once });
+          return;
+        }
+        return origAddEventListener(type, listener, options);
+      };
+
+      ws.removeEventListener = function (type, listener, options) {
+        if (type === 'message' && listener) {
+          for (var i = 0; i < userMsgListeners.length; i++) {
+            if (userMsgListeners[i].fn === listener) {
+              userMsgListeners.splice(i, 1);
+              break;
+            }
+          }
+          return;
+        }
+        return origRemoveEventListener(type, listener, options);
+      };
 
       Object.defineProperty(ws, 'onmessage', {
         configurable: true,
@@ -393,8 +496,12 @@
         },
       });
 
-      ws.addEventListener('message', function (ev) {
-        if (!userOnMessage) return;
+      origAddEventListener('close', function () {
+        pendingSearch.clear();
+      });
+
+      origAddEventListener('message', function (ev) {
+        if (!userOnMessage && userMsgListeners.length === 0) return;
         var parsed = null;
         if (ev && typeof ev.data === 'string') {
           try {
@@ -402,7 +509,7 @@
           } catch (_) {}
         }
         if (!parsed || !parsed.streamId || !pendingSearch.has(parsed.streamId)) {
-          userOnMessage.call(ws, ev);
+          dispatchMessage(ev);
           return;
         }
 
@@ -414,7 +521,7 @@
         if (parsed.type === 'end') {
           pendingSearch.delete(parsed.streamId);
           if (parsed.statusCode && parsed.statusCode !== 0 && !st.dataPayload) {
-            userOnMessage.call(ws, ev);
+            dispatchMessage(ev);
             return;
           }
           loadZrCatalog()
@@ -431,7 +538,7 @@
             });
           return;
         }
-        userOnMessage.call(ws, ev);
+        dispatchMessage(ev);
       });
 
       ws.send = function (data) {
@@ -446,11 +553,15 @@
               if (proc.endsWith('/SearchMarketplace')) {
                 var gid = String(pl.groupId || '');
                 if (gid === 'built-for-android-zr') {
-                  loadZrCatalog().then(function (cat) {
-                    var merged = mergeMarketplaceSearch({}, cat, pl.query || '', gid);
-                    emitSynthetic({ streamId: frame.streamId, type: 'data', payload: merged });
-                    emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
-                  });
+                  loadZrCatalog()
+                    .then(function (cat) {
+                      var merged = mergeMarketplaceSearch({}, cat, pl.query || '', gid);
+                      emitSynthetic({ streamId: frame.streamId, type: 'data', payload: merged });
+                      emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
+                    })
+                    .catch(function (err) {
+                      emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 13, error: String(err || 'Catalog fetch failed') });
+                    });
                   return;
                 }
                 pendingSearch.set(frame.streamId, {
@@ -462,14 +573,18 @@
               }
 
               if (proc.endsWith('/GetMarketplaceCustomization') && pl.id && String(pl.id).indexOf('antigravity-android-zr/') === 0) {
-                findZrDetail(String(pl.id)).then(function (det) {
-                  if (det) {
-                    emitSynthetic({ streamId: frame.streamId, type: 'data', payload: det });
-                    emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
-                  } else {
-                    emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 5, error: 'Plugin not found' });
-                  }
-                });
+                findZrDetail(String(pl.id))
+                  .then(function (det) {
+                    if (det) {
+                      emitSynthetic({ streamId: frame.streamId, type: 'data', payload: det });
+                      emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 0 });
+                    } else {
+                      emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 5, error: 'Plugin not found' });
+                    }
+                  })
+                  .catch(function (err) {
+                    emitSynthetic({ streamId: frame.streamId, type: 'end', statusCode: 13, error: String(err || 'Detail fetch failed') });
+                  });
                 return;
               }
 
@@ -560,12 +675,14 @@
         try {
           var detReq = JSON.parse(init.body);
           var detId = detReq && detReq.id ? String(detReq.id) : '';
-          var detObj = await findZrDetail(detId);
-          if (detObj) {
-            return new Response(JSON.stringify(detObj), {
-              status: 200,
-              headers: { 'Content-Type': 'application/json' },
-            });
+          if (detId.indexOf('antigravity-android-zr/') === 0) {
+            var detObj = await findZrDetail(detId);
+            if (detObj) {
+              return new Response(JSON.stringify(detObj), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+              });
+            }
           }
         } catch (_) {}
       }
@@ -574,12 +691,14 @@
         try {
           var reqJson = JSON.parse(init.body);
           var id = reqJson && reqJson.id ? String(reqJson.id) : '';
-          var instRes = await runZrInstall(id);
-          if (instRes) {
-            return new Response(JSON.stringify(instRes), {
-              status: 200,
-              headers: { 'Content-Type': 'application/json' },
-            });
+          if (id.indexOf('antigravity-android-zr/') === 0) {
+            var instRes = await runZrInstall(id);
+            if (instRes) {
+              return new Response(JSON.stringify(instRes), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+              });
+            }
           }
         } catch (_) {}
       }
@@ -597,8 +716,12 @@
       var st = document.createElement('style');
       st.id = 'zr-mobile-css';
       st.textContent =
-        'button,a,[role="button"],[role="menuitem"],[role="tab"]{touch-action:manipulation;}' +
-        'button:focus-visible,a:focus-visible{outline:2px solid #38BDF8;outline-offset:2px;}';
+        'button,a,[role="button"],[role="menuitem"],[role="tab"],select,summary{touch-action:manipulation;cursor:pointer;}' +
+        'button:disabled,select:disabled,input:disabled{cursor:not-allowed;}' +
+        '#zr-update-banner button:hover{opacity:0.88;}' +
+        '#zr-update-banner button:active{transform:scale(0.97);}' +
+        ':is(button,a,[role="button"],[role="switch"],select,input,textarea):focus-visible{outline:2px solid #0284C7;outline-offset:2px;}' +
+        ':is(html.dark,[data-theme="dark"]) :is(button,a,[role="button"],[role="switch"],select,input,textarea):focus-visible{outline-color:#38BDF8;}';
       (document.head || document.documentElement).appendChild(st);
     }
 
@@ -669,8 +792,14 @@
     });
     var origOpen = window.open;
     window.open = function (url, target, features) {
-      if (typeof url === 'string' && /^https?:\/\//i.test(url) && url.indexOf('127.0.0.1') < 0 && url.indexOf('localhost') < 0) {
-        if (window.Android && typeof window.Android.openUrl === 'function') {
+      if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+        var isLocal = false;
+        try {
+          var parsedUrl = new URL(url, window.location.href);
+          var host = (parsedUrl.hostname || '').toLowerCase();
+          isLocal = host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+        } catch (_) {}
+        if (!isLocal && window.Android && typeof window.Android.openUrl === 'function') {
           window.Android.openUrl(url);
           return null;
         }

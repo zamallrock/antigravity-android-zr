@@ -8,6 +8,8 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 
+import com.agy.zr.core.CoreState;
+
 /** Handles microphone permissions for Live Voice and file pickers inside the WebView. */
 public final class ZrWebChromeClient extends WebChromeClient {
 
@@ -21,12 +23,27 @@ public final class ZrWebChromeClient extends WebChromeClient {
     @Override
     public void onPermissionRequest(final PermissionRequest request) {
         activity.runOnUiThread(() -> {
-            String[] res = request.getResources();
-            if (res != null && res.length > 0) {
-                request.grant(res);
-            } else {
+            Uri origin = request.getOrigin();
+            String scheme = origin != null ? origin.getScheme() : null;
+            String host = origin != null ? origin.getHost() : null;
+            int port = origin != null ? origin.getPort() : -1;
+            boolean trustedOrigin = "http".equalsIgnoreCase(scheme)
+                    && ("127.0.0.1".equals(host) || "localhost".equals(host))
+                    && port == CoreState.port();
+            if (!trustedOrigin) {
                 request.deny();
+                return;
             }
+            String[] res = request.getResources();
+            if (res != null) {
+                for (String r : res) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) {
+                        request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                        return;
+                    }
+                }
+            }
+            request.deny();
         });
     }
 

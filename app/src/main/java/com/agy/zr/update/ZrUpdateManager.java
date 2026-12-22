@@ -8,6 +8,8 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -36,7 +38,12 @@ import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Native GitHub Releases OTA updater backing window.electronUpdater.
@@ -55,7 +62,8 @@ public final class ZrUpdateManager {
 
     public static final String EXTRA_APPLY_OTA = "com.agy.zr.extra.APPLY_OTA";
     public static final String EXTRA_OTA_NONCE = "com.agy.zr.extra.OTA_NONCE";
-    public static final String OTA_NONCE = UUID.randomUUID().toString();
+    private static final String OTA_PREFS = "zr_ota_prefs";
+    private static final String KEY_OTA_NONCE = "ota_nonce";
 
     private static final String RELEASES_URL =
             "https://api.github.com/repos/" + BuildConfig.GITHUB_REPO + "/releases/latest";
@@ -68,11 +76,11 @@ public final class ZrUpdateManager {
 
     private final Context appContext;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final AtomicBoolean checkInFlight = new AtomicBoolean(false);
 
     private volatile String stateType = STATE_IDLE;
     private volatile String targetVersion = null;
     private volatile String lastNotifiedVersion = null;
-    private volatile boolean checkInFlight = false;
     private volatile long lastCheckMs = 0L;
     private volatile boolean initialCheckScheduled = false;
     private volatile boolean pendingInstallAfterPermission = false;
@@ -80,7 +88,14 @@ public final class ZrUpdateManager {
 
     private ZrUpdateManager(Context context) {
         this.appContext = context.getApplicationContext();
-        restoreOrCleanStagedApk();
+        Thread t = new Thread(() -> {
+            restoreOrCleanStagedApk();
+            if (STATE_READY.equals(this.stateType)) {
+                pushStateToWebView();
+            }
+        }, "ZrOtaRestore");
+        t.setDaemon(true);
+        t.start();
     }
 
     public static ZrUpdateManager getInstance(Context context) {
@@ -163,29 +178,45 @@ public final class ZrUpdateManager {
 
     public void checkForUpdates(final boolean manual) {
         long now = System.currentTimeMillis();
-        if (checkInFlight) {
-            if (manual) showToast("Checking for updates...");
-            return;
-        }
-        if (STATE_READY.equals(stateType) && targetVersion != null && getStagedApkFile(appContext).isFile()) {
-            if (manual) showToast("Update v" + targetVersion + " is ready to install");
+        if (!manual && STATE_READY.equals(stateType) && targetVersion != null && getStagedApkFile(appContext).isFile()) {
             pushStateToWebView();
             return;
         }
         if (!manual && (now - lastCheckMs) < MIN_AUTO_CHECK_GAP_MS) {
             return;
         }
-        checkInFlight = true;
+        if (!checkInFlight.compareAndSet(false, true)) {
+            if (manual) showToast("Checking for updates...");
+            return;
+        }
         lastCheckMs = now;
         Thread worker = new Thread(() -> {
             try {
                 runCheck(manual);
             } finally {
-                checkInFlight = false;
+                checkInFlight.set(false);
             }
         }, "ZrOtaChecker");
         worker.setDaemon(true);
         worker.start();
+    }
+
+    public synchronized boolean consumeOtaNonce(String candidate) {
+        if (candidate == null || candidate.isEmpty()) return false;
+        android.content.SharedPreferences sp = appContext.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE);
+        String expected = sp.getString(KEY_OTA_NONCE, "");
+        if (!candidate.equals(expected)) return false;
+        sp.edit().putString(KEY_OTA_NONCE, UUID.randomUUID().toString()).apply();
+        return true;
+    }
+
+    private synchronized String getOrCreateOtaNonce() {
+        android.content.SharedPreferences sp = appContext.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE);
+        String existing = sp.getString(KEY_OTA_NONCE, "");
+        if (existing != null && !existing.isEmpty()) return existing;
+        String fresh = UUID.randomUUID().toString();
+        sp.edit().putString(KEY_OTA_NONCE, fresh).apply();
+        return fresh;
     }
 
     public void applyUpdate(Activity activity) {
@@ -224,6 +255,7 @@ public final class ZrUpdateManager {
             }
             String downloadUrl = asset.optString("browser_download_url", "");
             long expectedSize = asset.optLong("size", -1L);
+            String expectedSha256 = extractExpectedSha256(asset, release.optString("body", ""));
             if (downloadUrl.isEmpty()) {
                 updateState(STATE_IDLE, null);
                 return;
@@ -232,6 +264,7 @@ public final class ZrUpdateManager {
             File stagedApk = getStagedApkFile(appContext);
             File stagedMeta = getStagedMetaFile(appContext);
             if (stagedApk.isFile() && (expectedSize <= 0L || stagedApk.length() == expectedSize)
+                    && (expectedSha256 == null || expectedSha256.equals(sha256Hex(stagedApk)))
                     && isValidApkArchive(stagedApk)) {
                 PackageInfo info = appContext.getPackageManager()
                         .getPackageArchiveInfo(stagedApk.getAbsolutePath(), 0);
@@ -250,6 +283,10 @@ public final class ZrUpdateManager {
             if (part.exists()) part.delete();
 
             downloadBinary(downloadUrl, part, expectedSize);
+            if (expectedSha256 != null && !expectedSha256.equals(sha256Hex(part))) {
+                part.delete();
+                throw new IllegalStateException("APK SHA-256 verification failed");
+            }
             if (!isValidApkArchive(part)) {
                 part.delete();
                 throw new IllegalStateException("APK failed package verification");
@@ -363,7 +400,7 @@ public final class ZrUpdateManager {
             Intent tap = new Intent(appContext, MainActivity.class);
             tap.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             tap.putExtra(EXTRA_APPLY_OTA, true);
-            tap.putExtra(EXTRA_OTA_NONCE, OTA_NONCE);
+            tap.putExtra(EXTRA_OTA_NONCE, getOrCreateOtaNonce());
             int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                     ? (PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)
                     : PendingIntent.FLAG_UPDATE_CURRENT;
@@ -412,9 +449,71 @@ public final class ZrUpdateManager {
             return false;
         }
         try {
-            PackageInfo pi = appContext.getPackageManager()
-                    .getPackageArchiveInfo(apk.getAbsolutePath(), 0);
-            return pi != null && appContext.getPackageName().equals(pi.packageName);
+            PackageManager pm = appContext.getPackageManager();
+            int flags = PackageManager.GET_SIGNATURES;
+            PackageInfo pi = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+            if (pi == null || !appContext.getPackageName().equals(pi.packageName)) return false;
+            PackageInfo installed = pm.getPackageInfo(appContext.getPackageName(), flags);
+            if (installed != null && pi.versionCode < installed.versionCode) return false;
+            if (installed == null || installed.signatures == null || installed.signatures.length == 0
+                    || pi.signatures == null || pi.signatures.length == 0) {
+                return false;
+            }
+            boolean certMatch = false;
+            for (Signature instSig : installed.signatures) {
+                for (Signature apkSig : pi.signatures) {
+                    if (instSig != null && instSig.equals(apkSig)) {
+                        certMatch = true;
+                        break;
+                    }
+                }
+                if (certMatch) break;
+            }
+            if (!certMatch) return false;
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static String extractExpectedSha256(JSONObject asset, String releaseBody) {
+        if (asset != null) {
+            String d = asset.optString("digest", "").trim().toLowerCase(Locale.US);
+            if (d.startsWith("sha256:") && d.length() == 71) {
+                String hex = d.substring(7);
+                if (hex.matches("[0-9a-f]{64}")) return hex;
+            }
+        }
+        if (releaseBody != null && !releaseBody.isEmpty()) {
+            Matcher m = Pattern.compile("(?m)^SHA-256:\\s*`?([0-9a-fA-F]{64})`?").matcher(releaseBody);
+            if (m.find()) return m.group(1).toLowerCase(Locale.US);
+        }
+        return null;
+    }
+
+    private static String sha256Hex(File file) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        byte[] buf = new byte[65536];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file), 65536)) {
+            int n;
+            while ((n = in.read(buf)) != -1) md.update(buf, 0, n);
+        }
+        byte[] d = md.digest();
+        StringBuilder sb = new StringBuilder(64);
+        for (byte b : d) sb.append(String.format(Locale.US, "%02x", b & 0xff));
+        return sb.toString();
+    }
+
+    private static boolean isAllowedGitHubUrl(String rawUrl, boolean allowCdn) {
+        if (rawUrl == null || rawUrl.isEmpty()) return false;
+        try {
+            URL u = new URL(rawUrl);
+            if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+            String host = u.getHost() != null ? u.getHost().toLowerCase(Locale.US) : "";
+            if ("api.github.com".equals(host) || "github.com".equals(host)) return true;
+            return allowCdn && ("objects.githubusercontent.com".equals(host)
+                    || "release-assets.githubusercontent.com".equals(host)
+                    || "raw.githubusercontent.com".equals(host));
         } catch (Throwable t) {
             return false;
         }
@@ -483,8 +582,12 @@ public final class ZrUpdateManager {
     }
 
     private static JSONObject fetchJson(String urlStr) throws Exception {
+        final int maxJsonBytes = 2 * 1024 * 1024;
         String cur = urlStr;
         for (int hop = 0; hop < 6; hop++) {
+            if (!isAllowedGitHubUrl(cur, false)) {
+                throw new IllegalStateException("Disallowed update API URL");
+            }
             HttpURLConnection conn = (HttpURLConnection) new URL(cur).openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(15_000);
@@ -504,7 +607,12 @@ public final class ZrUpdateManager {
                      ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
                     byte[] buf = new byte[8192];
                     int n;
-                    while ((n = in.read(buf)) != -1) bos.write(buf, 0, n);
+                    int total = 0;
+                    while ((n = in.read(buf)) != -1) {
+                        total += n;
+                        if (total > maxJsonBytes) throw new IllegalStateException("Update metadata too large");
+                        bos.write(buf, 0, n);
+                    }
                     return new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
                 }
             } finally {
@@ -515,8 +623,15 @@ public final class ZrUpdateManager {
     }
 
     private static void downloadBinary(String urlStr, File dest, long expectedSize) throws Exception {
+        final long maxApkBytes = 400L * 1024L * 1024L;
+        if (expectedSize > maxApkBytes) {
+            throw new IllegalStateException("Update APK exceeds size limit");
+        }
         String cur = urlStr;
         for (int hop = 0; hop < 6; hop++) {
+            if (!isAllowedGitHubUrl(cur, true)) {
+                throw new IllegalStateException("Disallowed update download origin");
+            }
             HttpURLConnection conn = (HttpURLConnection) new URL(cur).openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(20_000);
@@ -538,10 +653,16 @@ public final class ZrUpdateManager {
                     byte[] buf = new byte[65536];
                     int n;
                     while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
                         total += n;
+                        if (total > maxApkBytes) {
+                            throw new IllegalStateException("Update APK exceeds size limit");
+                        }
+                        out.write(buf, 0, n);
                     }
                     out.flush();
+                } catch (Exception ex) {
+                    dest.delete();
+                    throw ex;
                 }
                 if (expectedSize > 0L && total != expectedSize) {
                     dest.delete();

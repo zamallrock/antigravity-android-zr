@@ -11,6 +11,7 @@ import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,6 +82,7 @@ public final class RuntimeInstaller {
             try {
                 installBionicEnvOnce();
             } catch (Throwable err) {
+                envThreadStarted.set(false);
                 Log.w(TAG, "Background Bionic env setup failed: " + err.getMessage());
             }
         }, "ZrEnvInstaller");
@@ -94,14 +96,20 @@ public final class RuntimeInstaller {
         File pkgBin = new File(paths.usrBinDir(), "pkg");
         File shLink = new File(paths.usrBinDir(), "sh");
         if (paths.envReadyMarker().isFile() && bash.isFile() && supportLib.isFile() && pkgBin.isFile() && shLink.exists()) {
+            ensureAptDebRewriter();
             return;
         }
         AssetManager am = appContext.getAssets();
-        try (InputStream probe = am.open("env/bootstrap.tar.gz")) {
-            extractTarGz(probe, paths.usrDir());
-        } catch (IOException missing) {
+        InputStream probe;
+        try {
+            probe = am.open("env/bootstrap.tar.gz");
+        } catch (FileNotFoundException missing) {
             Log.i(TAG, "No bundled bootstrap.tar.gz found; skipping optional Bionic bootstrap.");
+            ensureAptDebRewriter();
             return;
+        }
+        try (InputStream in = probe) {
+            extractTarGz(in, paths.usrDir());
         }
         File usrBin = paths.usrBinDir();
         if (usrBin.isDirectory()) {
@@ -131,7 +139,76 @@ public final class RuntimeInstaller {
         try (FileOutputStream fos = new FileOutputStream(paths.envReadyMarker())) {
             fos.write("ready-v2\n".getBytes(StandardCharsets.UTF_8));
         }
+        ensureAptDebRewriter();
         Log.i(TAG, "Bionic userspace bootstrap ready at " + paths.usrDir());
+    }
+
+    private void ensureAptDebRewriter() {
+        AssetManager am = appContext.getAssets();
+        try {
+            File libexecDir = new File(paths.usrDir(), "libexec");
+            File aptConfD = new File(paths.usrDir(), "etc/apt/apt.conf.d");
+            libexecDir.mkdirs();
+            aptConfD.mkdirs();
+
+            File binDst = new File(libexecDir, "zr-deb-rewrite");
+            File binTmp = new File(libexecDir, ".zr-deb-rewrite.tmp");
+            copySingleAsset(am, "env/zr-deb-rewrite", binTmp);
+            chmodSafe(binTmp, 0755);
+            if (!binTmp.renameTo(binDst)) {
+                copySingleAsset(am, "env/zr-deb-rewrite", binDst);
+                binTmp.delete();
+            }
+            chmodSafe(binDst, 0755);
+
+            File confDst = new File(aptConfD, "99-zr-deb-rewrite.conf");
+            copySingleAsset(am, "env/99-zr-deb-rewrite.conf", confDst);
+            chmodSafe(confDst, 0644);
+
+            File binLink = new File(paths.usrBinDir(), "zr-deb-rewrite");
+            if (!binLink.exists()) {
+                try {
+                    Os.symlink("../libexec/zr-deb-rewrite", binLink.getAbsolutePath());
+                } catch (Throwable ignored) {
+                }
+            }
+
+            // Lock default pkg mirror to Cloudflare CDN (packages-cf.termux.dev) unless user chose one.
+            File termuxEtc = new File(paths.usrDir(), "etc/termux");
+            File defaultMirror = new File(termuxEtc, "mirrors/default");
+            File chosenMirrors = new File(termuxEtc, "chosen_mirrors");
+            if (defaultMirror.isFile() && !chosenMirrors.exists() && !isRealFile(chosenMirrors)) {
+                try {
+                    Os.symlink("mirrors/default", chosenMirrors.getAbsolutePath());
+                    File sourcesList = new File(paths.usrDir(), "etc/apt/sources.list");
+                    if (sourcesList.getParentFile() != null) sourcesList.getParentFile().mkdirs();
+                    String cfSources =
+                            "# Default Cloudflare CDN mirror configured by Antigravity ZR\n"
+                                    + "deb https://packages-cf.termux.dev/apt/termux-main/ stable main\n";
+                    try (FileOutputStream fos = new FileOutputStream(sourcesList)) {
+                        fos.write(cfSources.getBytes(StandardCharsets.UTF_8));
+                    }
+                    chmodSafe(sourcesList, 0644);
+                } catch (Throwable ignored) {
+                }
+            }
+            Log.i(TAG, "APT com.agy.zr .deb rewriter ready at " + binDst);
+        } catch (Throwable t) {
+            Log.w(TAG, "APT .deb rewriter install skipped: " + t.getMessage());
+        }
+    }
+
+    private static void copySingleAsset(AssetManager am, String assetPath, File dst) throws IOException {
+        File parent = dst.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        try (InputStream in = am.open(assetPath);
+             BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(dst), 32768)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
     }
 
     private boolean isAlreadyInstalled(String expectedStamp, String manifestJson) {
@@ -234,6 +311,9 @@ public final class RuntimeInstaller {
                 pendingLongLink = null;
 
                 if (type == 'L' || type == 'K') {
+                    if (size < 0 || size > 1048576L) {
+                        throw new IOException("Invalid tar long-name header size: " + size);
+                    }
                     byte[] longBuf = new byte[(int) size];
                     readFully(gz, longBuf, (int) size);
                     skipPadding(gz, size);
@@ -246,6 +326,9 @@ public final class RuntimeInstaller {
                     continue;
                 }
                 if (type == 'x') {
+                    if (size < 0 || size > 1048576L) {
+                        throw new IOException("Invalid tar PAX header size: " + size);
+                    }
                     byte[] paxBuf = new byte[(int) size];
                     readFully(gz, paxBuf, (int) size);
                     skipPadding(gz, size);
@@ -290,13 +373,16 @@ public final class RuntimeInstaller {
                     File p = outFile.getParentFile();
                     if (p != null) p.mkdirs();
                     if (isRealDirectory(outFile)) deleteRecursive(outFile);
+                    else if (isRealFile(outFile)) outFile.delete();
                     try (BufferedOutputStream out = new BufferedOutputStream(new FileOutputStream(outFile), 65536)) {
                         long rem = size;
                         byte[] buf = new byte[65536];
                         while (rem > 0) {
                             int want = (int) Math.min(buf.length, rem);
                             int got = gz.read(buf, 0, want);
-                            if (got <= 0) break;
+                            if (got <= 0) {
+                                throw new java.io.EOFException("Truncated tar entry: " + rel);
+                            }
                             out.write(buf, 0, got);
                             rem -= got;
                         }
@@ -435,8 +521,9 @@ public final class RuntimeInstaller {
     }
 
     public static void deleteRecursive(File f) {
-        if (f == null || !f.exists()) return;
-        if (f.isDirectory()) {
+        if (f == null) return;
+        // Never follow symlinks when deleting trees; also unlink dangling symlinks.
+        if (isRealDirectory(f)) {
             File[] kids = f.listFiles();
             if (kids != null) {
                 for (File k : kids) {
@@ -444,6 +531,8 @@ public final class RuntimeInstaller {
                 }
             }
         }
-        f.delete();
+        if (isRealDirectory(f) || isRealFile(f) || f.exists()) {
+            f.delete();
+        }
     }
 }

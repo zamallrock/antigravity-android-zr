@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.view.View;
 import android.view.Window;
 import android.webkit.ValueCallback;
@@ -31,6 +32,8 @@ import com.agy.zr.update.ZrUpdateManager;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 /** Single-task host activity for Antigravity ZR WebView, core lifecycle, and OTA intents. */
 public final class MainActivity extends Activity implements CoreState.Listener {
@@ -39,7 +42,7 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     private static final int REQ_RESTORE_BACKUP = 4002;
     private static final int REQ_MIC_PERM = 4003;
     private static final int REQ_NOTIF_PERM = 4004;
-    private static final int REQ_STORAGE_PERM = 4005;
+    private static final int REQ_EXPORT_BACKUP = 4006;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebView webView;
@@ -51,7 +54,7 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     private volatile boolean uiReadySignaled = false;
     private ValueCallback<Uri[]> pendingFileCallback;
     private String pendingMicCallbackId;
-    private Runnable pendingStorageAction;
+    private boolean[] pendingExportOpts = new boolean[] { true, true, true };
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -72,7 +75,11 @@ public final class MainActivity extends Activity implements CoreState.Listener {
 
         splash = new SplashOverlay(
                 this,
-                () -> CoreServerService.requestRelaunch(this),
+                () -> {
+                    pageLoaded = false;
+                    uiReadySignaled = false;
+                    CoreServerService.requestRelaunch(this);
+                },
                 this::showCoreLogDialog);
 
         root.addView(webView, new FrameLayout.LayoutParams(
@@ -109,6 +116,13 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!CoreServerService.isActive()) {
+            if (!CoreState.isReady()) {
+                pageLoaded = false;
+                if (splash != null) splash.showLoading("Resuming Antigravity ZR core...");
+            }
+            CoreServerService.ensureStarted(this);
+        }
         CoreServerService.setMainActivityVisible(true);
         if (webView != null) {
             webView.onResume();
@@ -129,6 +143,7 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     @Override
     protected void onDestroy() {
         CoreState.removeListener(this);
+        mainHandler.removeCallbacksAndMessages(null);
         if (webView != null) {
             webView.destroy();
             webView = null;
@@ -263,28 +278,13 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     }
 
     public void requestMicrophonePermission(String callbackId) {
-        pendingMicCallbackId = callbackId;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC_PERM);
-        } else {
-            resolveMicCallback("granted");
-        }
-    }
-
-    public void runWithStoragePermission(final Runnable action) {
         mainHandler.post(() -> {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
-                    || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
-                action.run();
-                return;
+            pendingMicCallbackId = callbackId;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC_PERM);
+            } else {
+                resolveMicCallback("granted");
             }
-            pendingStorageAction = action;
-            requestPermissions(
-                    new String[]{
-                            Manifest.permission.READ_EXTERNAL_STORAGE,
-                            Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    },
-                    REQ_STORAGE_PERM);
         });
     }
 
@@ -303,12 +303,40 @@ public final class MainActivity extends Activity implements CoreState.Listener {
         }
     }
 
+    public void openBackupExportPicker(boolean conv, boolean skills, boolean proj) {
+        mainHandler.post(() -> {
+            BackupManager bm = new BackupManager(this);
+            bm.setOptions(conv, skills, proj);
+            if (!conv && !skills && !proj) {
+                Toast.makeText(this, "Select at least one data category to export.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            pendingExportOpts = new boolean[] { conv, skills, proj };
+            try {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/zip");
+                i.putExtra(Intent.EXTRA_TITLE, bm.suggestedBackupFileName());
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, bm.getInitialPickerUri());
+                }
+                startActivityForResult(i, REQ_EXPORT_BACKUP);
+            } catch (Throwable t) {
+                Toast.makeText(this, "Cannot open save picker", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
     public void openBackupRestorePicker() {
         mainHandler.post(() -> {
             try {
+                BackupManager bm = new BackupManager(this);
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("application/zip");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, bm.getInitialPickerUri());
+                }
                 startActivityForResult(i, REQ_RESTORE_BACKUP);
             } catch (Throwable t) {
                 Toast.makeText(this, "Cannot open file picker", Toast.LENGTH_SHORT).show();
@@ -326,20 +354,49 @@ public final class MainActivity extends Activity implements CoreState.Listener {
                 Uri[] res = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
                 cb.onReceiveValue(res);
             }
+        } else if (requestCode == REQ_EXPORT_BACKUP && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final boolean[] opts = pendingExportOpts != null ? pendingExportOpts : new boolean[] { true, true, true };
+            BackupManager bm = new BackupManager(this);
+            bm.exportBackupToUriAsync(uri, opts[0], opts[1], opts[2], stateJson -> {
+                pushBackupStateToWeb(stateJson);
+                try {
+                    org.json.JSONObject o = new org.json.JSONObject(stateJson);
+                    if ("done".equals(o.optString("phase")) && !o.optString("lastName").isEmpty()) {
+                        String msg = "Backup saved: " + o.optString("lastName")
+                                + (!o.optString("lastFolder").isEmpty() ? " (" + o.optString("lastFolder") + ")" : "");
+                        mainHandler.post(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
+                    }
+                } catch (Throwable ignored) {
+                }
+            });
         } else if (requestCode == REQ_RESTORE_BACKUP && resultCode == RESULT_OK && data != null && data.getData() != null) {
             final Uri uri = data.getData();
-            new Thread(() -> {
-                try {
-                    int n = new BackupManager(this).restoreFromUri(uri);
-                    mainHandler.post(() -> {
-                        Toast.makeText(this, "Restored " + n + " files. Relaunching...", Toast.LENGTH_LONG).show();
+            BackupManager bm = new BackupManager(this);
+            boolean started = bm.restoreFromUriAsync(
+                    uri,
+                    () -> {
+                        mainHandler.post(() -> {
+                            if (splash != null) splash.showLoading("Stopping engine and restoring backup...");
+                        });
+                        // Stop engine before overwriting files/.gemini to prevent live DB corruption.
+                        CoreServerService.stopEngineForMaintenance();
+                    },
+                    (restoredCount, errorMessage) -> {
                         CoreServerService.requestRelaunch(this);
-                        reloadWebUiAfterDelay(1500L);
+                        mainHandler.post(() -> {
+                            if (errorMessage == null) {
+                                Toast.makeText(this, "Restored " + restoredCount + " files. Relaunching...", Toast.LENGTH_LONG).show();
+                                reloadWebUiAfterDelay(1500L);
+                            } else {
+                                Toast.makeText(this, "Restore failed: " + errorMessage, Toast.LENGTH_LONG).show();
+                                reloadWebUiAfterDelay(1000L);
+                            }
+                        });
                     });
-                } catch (Throwable t) {
-                    mainHandler.post(() -> Toast.makeText(this, "Restore failed: " + t.getMessage(), Toast.LENGTH_LONG).show());
-                }
-            }, "ZrRestore").start();
+            if (!started) {
+                Toast.makeText(this, "Backup or restore already in progress", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
@@ -349,15 +406,6 @@ public final class MainActivity extends Activity implements CoreState.Listener {
         if (requestCode == REQ_MIC_PERM) {
             boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             resolveMicCallback(ok ? "granted" : "denied");
-        } else if (requestCode == REQ_STORAGE_PERM) {
-            Runnable action = pendingStorageAction;
-            pendingStorageAction = null;
-            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (ok && action != null) {
-                action.run();
-            } else if (!ok) {
-                Toast.makeText(this, "Storage permission is required to save backups to Downloads.", Toast.LENGTH_LONG).show();
-            }
         }
     }
 
@@ -365,11 +413,26 @@ public final class MainActivity extends Activity implements CoreState.Listener {
         final String id = pendingMicCallbackId;
         pendingMicCallbackId = null;
         if (id == null || webView == null) return;
-        mainHandler.post(() -> webView.evaluateJavascript(
-                "window.__zrResolveMic&&window.__zrResolveMic("
-                        + org.json.JSONObject.quote(id) + ","
-                        + org.json.JSONObject.quote(status) + ");",
-                null));
+        mainHandler.post(() -> {
+            if (webView == null || isDestroyed()) return;
+            webView.evaluateJavascript(
+                    "window.__zrResolveMic&&window.__zrResolveMic("
+                            + org.json.JSONObject.quote(id) + ","
+                            + org.json.JSONObject.quote(status) + ");",
+                    null);
+        });
+    }
+
+    public void resolveAsyncBridgeCallback(final String callbackId, final String payload) {
+        if (callbackId == null || callbackId.isEmpty() || webView == null) return;
+        mainHandler.post(() -> {
+            if (webView == null || isDestroyed()) return;
+            webView.evaluateJavascript(
+                    "window.__zrResolveAsync&&window.__zrResolveAsync("
+                            + org.json.JSONObject.quote(callbackId) + ","
+                            + org.json.JSONObject.quote(payload != null ? payload : "") + ");",
+                    null);
+        });
     }
 
     private void loadEngineUrl(String baseUrl) {
@@ -382,7 +445,8 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     private void handleOtaIntent(Intent intent) {
         if (intent == null) return;
         if (intent.getBooleanExtra(ZrUpdateManager.EXTRA_APPLY_OTA, false)
-                && ZrUpdateManager.OTA_NONCE.equals(intent.getStringExtra(ZrUpdateManager.EXTRA_OTA_NONCE))) {
+                && ZrUpdateManager.getInstance(this).consumeOtaNonce(
+                        intent.getStringExtra(ZrUpdateManager.EXTRA_OTA_NONCE))) {
             intent.removeExtra(ZrUpdateManager.EXTRA_APPLY_OTA);
             ZrUpdateManager.getInstance(this).applyUpdate(this);
         }
@@ -396,27 +460,36 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     }
 
     private void showCoreLogDialog() {
-        File logFile = paths.coreLogFile();
-        StringBuilder sb = new StringBuilder();
-        if (logFile.isFile()) {
-            try (BufferedReader br = new BufferedReader(new FileReader(logFile))) {
-                String line;
-                int count = 0;
-                while ((line = br.readLine()) != null && count < 80) {
-                    sb.append(line).append('\n');
-                    count++;
+        final File logFile = paths.coreLogFile();
+        new Thread(() -> {
+            final StringBuilder sb = new StringBuilder();
+            if (logFile.isFile()) {
+                try (BufferedReader br = new BufferedReader(new FileReader(logFile))) {
+                    Deque<String> tail = new ArrayDeque<>(80);
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (tail.size() >= 80) tail.removeFirst();
+                        tail.addLast(line);
+                    }
+                    for (String s : tail) {
+                        sb.append(s).append('\n');
+                    }
+                } catch (Throwable t) {
+                    sb.append("Could not read core.log: ").append(t.getMessage());
                 }
-            } catch (Throwable t) {
-                sb.append("Could not read core.log: ").append(t.getMessage());
+            } else {
+                sb.append("No core.log created yet.");
             }
-        } else {
-            sb.append("No core.log created yet.");
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Antigravity ZR Core Log")
-                .setMessage(sb.toString())
-                .setPositiveButton("Close", null)
-                .show();
+            final String msg = sb.toString();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Antigravity ZR Core Log")
+                        .setMessage(msg)
+                        .setPositiveButton("Close", null)
+                        .show();
+            });
+        }, "zr-core-log-reader").start();
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -424,7 +497,8 @@ public final class MainActivity extends Activity implements CoreState.Listener {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setAllowFileAccess(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setSupportMultipleWindows(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);

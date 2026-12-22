@@ -4,15 +4,25 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/config/app.env"
 
-TARGET_VERSION="${CORE_VERSION}"
+TARGET_VERSION="${VERSION_NAME:-$CORE_VERSION}"
 SKIP_ENV=0
 KEYSTORE_PATH="${KEYSTORE_PATH:-$HOME/.keys/antigravity-zr.keystore}"
 KEY_ALIAS="${KEY_ALIAS:-antigravity-zr}"
-KEY_PASS="${KEY_PASS:-antigravity-zr-release}"
+KEY_PASS="${KEY_PASS:-}"
+if [ -z "$KEY_PASS" ]; then
+    KEY_PASS_FILE="$(dirname "$KEYSTORE_PATH")/antigravity-zr.pass"
+    if [ -f "$KEY_PASS_FILE" ]; then
+        KEY_PASS="$(tr -d '\r\n' < "$KEY_PASS_FILE")"
+    fi
+fi
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --version)
+            if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+                echo "Missing value for --version" >&2
+                exit 2
+            fi
             TARGET_VERSION="$2"
             shift 2
             ;;
@@ -32,18 +42,19 @@ done
 VERSION_NAME="$TARGET_VERSION"
 CORE_BASE_VERSION="${TARGET_VERSION%%-*}"
 CORE_VERSION="$CORE_BASE_VERSION"
-VERSION_CODE="$(python3 -c '
-import re
-raw = "'"$TARGET_VERSION"'".lstrip("v")
+VERSION_CODE="$(python3 - "$TARGET_VERSION" <<'PY'
+import re, sys
+raw = sys.argv[1].lstrip("v")
 base = raw.split("-")[0]
 rev = 0
 if "-" in raw:
     m = re.search(r"(\d+)", raw.split("-", 1)[1])
     if m:
         rev = min(int(m.group(1)), 99)
-parts = [int(x) for x in (base.split(".") + ["0","0","0"])[:3]]
+parts = [int(x) for x in (base.split(".") + ["0", "0", "0"])[:3]]
 print(parts[0]*1000000 + parts[1]*10000 + parts[2]*100 + rev)
-')"
+PY
+)"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing required tool: $1" >&2; exit 1; }; }
 for t in aapt javac java d8 zipalign apksigner zip unzip python3 sha256sum keytool; do
@@ -60,7 +71,15 @@ WEB_OFFICIAL="$EXTRACTED_DIR/web_official"
 [ -d "$WEB_OFFICIAL" ] || { echo "Missing official web bundle for v${TARGET_VERSION}: $WEB_OFFICIAL" >&2; exit 1; }
 
 # Stage build inside executable tmp dir when running on Android noexec /sdcard.
-WORK_DIR="${TMPDIR:-$PREFIX/tmp}/zr-build-${TARGET_VERSION}"
+BASE_TMP="${TMPDIR:-}"
+if [ -z "$BASE_TMP" ]; then
+    if [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/tmp" ]; then
+        BASE_TMP="$PREFIX/tmp"
+    else
+        BASE_TMP="/tmp"
+    fi
+fi
+WORK_DIR="${BASE_TMP}/zr-build-${TARGET_VERSION}"
 rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR"/{gen,obj,dex,assets/runtime/bin,assets/runtime/lib,assets/runtime/certs,assets/web,assets/env,res}
 mkdir -p "$SCRIPT_DIR/dist"
@@ -167,6 +186,29 @@ if [ "$SKIP_ENV" -eq 0 ] && [ -f "$SCRIPT_DIR/vendor/termux/bootstrap-aarch64.zi
     fi
     cp -f "$BOOTSTRAP_CACHE" "$WORK_DIR/assets/env/bootstrap.tar.gz"
 fi
+if [ ! -f "$SCRIPT_DIR/env/99-zr-deb-rewrite.conf" ]; then
+    echo "Missing env/99-zr-deb-rewrite.conf" >&2
+    exit 1
+fi
+DEB_SRC_SHA="$(sha256sum "$SCRIPT_DIR/env/zr_deb_rewrite.c" | awk '{print $1}')"
+DEB_RECORDED_SHA="$(cat "$SCRIPT_DIR/env/bin/zr-deb-rewrite.src.sha256" 2>/dev/null | tr -d '\r\n' || true)"
+if [ ! -f "$SCRIPT_DIR/env/bin/zr-deb-rewrite" ] || [ "$DEB_SRC_SHA" != "$DEB_RECORDED_SHA" ]; then
+    if [ "$(uname -m)" = "aarch64" ] && command -v clang >/dev/null 2>&1; then
+        echo "  Rebuilding native ARM64 env/bin/zr-deb-rewrite from env/zr_deb_rewrite.c"
+        mkdir -p "$SCRIPT_DIR/env/bin"
+        clang -O2 -march=armv8-a -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wall -Wextra -Werror \
+            -o "$WORK_DIR/zr-deb-rewrite" "$SCRIPT_DIR/env/zr_deb_rewrite.c"
+        strip "$WORK_DIR/zr-deb-rewrite" 2>/dev/null || true
+        cp -f "$WORK_DIR/zr-deb-rewrite" "$SCRIPT_DIR/env/bin/zr-deb-rewrite"
+        printf '%s\n' "$DEB_SRC_SHA" > "$SCRIPT_DIR/env/bin/zr-deb-rewrite.src.sha256"
+    else
+        echo "FAIL: env/bin/zr-deb-rewrite is missing or out of sync with env/zr_deb_rewrite.c (rebuild on aarch64 first)" >&2
+        exit 1
+    fi
+fi
+cp -f "$SCRIPT_DIR/env/bin/zr-deb-rewrite" "$WORK_DIR/assets/env/zr-deb-rewrite"
+cp -f "$SCRIPT_DIR/env/99-zr-deb-rewrite.conf" "$WORK_DIR/assets/env/99-zr-deb-rewrite.conf"
+chmod 755 "$WORK_DIR/assets/env/zr-deb-rewrite"
 
 echo "[6/9] Generating R.java via aapt"
 aapt package -f -m \
@@ -220,7 +262,15 @@ PY
 fi
 
 echo "[9/9] Zipaligning, signing (v2+v3), and verifying final APK"
+if [ -z "$KEY_PASS" ]; then
+    echo "FAIL: KEY_PASS is not set (export KEY_PASS or store it in $(dirname "$KEYSTORE_PATH")/antigravity-zr.pass with chmod 600)" >&2
+    exit 1
+fi
 if [ ! -f "$KEYSTORE_PATH" ]; then
+    if [ "${ALLOW_GEN_KEYSTORE:-0}" -ne 1 ]; then
+        echo "FAIL: Release keystore not found at $KEYSTORE_PATH (set ALLOW_GEN_KEYSTORE=1 only when creating a brand-new signing key)" >&2
+        exit 1
+    fi
     mkdir -p "$(dirname "$KEYSTORE_PATH")"
     echo "  Creating permanent release keystore at $KEYSTORE_PATH"
     keytool -genkeypair \
@@ -237,18 +287,21 @@ fi
 
 OUT_APK="$SCRIPT_DIR/dist/Antigravity-ZR-Android-v${VERSION_NAME}.apk"
 zipalign -f -p 4 "$WORK_DIR/unaligned.apk" "$WORK_DIR/aligned.apk"
-apksigner sign \
+KEY_PASS="$KEY_PASS" apksigner sign \
     --v1-signing-enabled false \
     --v2-signing-enabled true \
     --v3-signing-enabled true \
+    --v4-signing-enabled false \
     --ks "$KEYSTORE_PATH" \
     --ks-key-alias "$KEY_ALIAS" \
-    --ks-pass "pass:$KEY_PASS" \
-    --key-pass "pass:$KEY_PASS" \
+    --ks-pass env:KEY_PASS \
+    --key-pass env:KEY_PASS \
     --out "$OUT_APK" \
     "$WORK_DIR/aligned.apk"
 
 apksigner verify --verbose "$OUT_APK"
+SHA_VAL="$(sha256sum "$OUT_APK" | awk '{print $1}')"
+printf '%s  %s\n' "$SHA_VAL" "$(basename "$OUT_APK")" > "$SCRIPT_DIR/dist/SHA256SUMS.txt"
 rm -rf "$WORK_DIR"
 ls -lh "$OUT_APK"
 echo "BUILD SUCCESS: $OUT_APK"

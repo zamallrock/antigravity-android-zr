@@ -1,5 +1,6 @@
 package com.agy.zr.ui;
 
+import android.net.Uri;
 import android.webkit.WebResourceResponse;
 
 import com.agy.zr.bridge.ZrAndroidBridge;
@@ -32,7 +33,8 @@ public final class LocalAssetServer {
         String path = rawPath;
         int q = path.indexOf('?');
         if (q >= 0) path = path.substring(0, q);
-        if (path.contains("..")) return null;
+        path = Uri.decode(path);
+        if (path == null || path.contains("..") || path.indexOf('\0') >= 0) return null;
 
         // Pass API, ConnectRPC, crash reporting, and auth callbacks directly to language_server.
         if (path.startsWith("/exa.") || path.startsWith("/jetski.")
@@ -61,6 +63,24 @@ public final class LocalAssetServer {
             }
         }
 
+        if ("/zr/live-2b.webp".equals(path) || "/zr/live-2b-think.webp".equals(path) || "/zr/home-0.webp".equals(path)) {
+            File asset = bridge == null ? null
+                    : ("/zr/home-0.webp".equals(path)
+                            ? bridge.getZrHomeAssetFile()
+                            : ("/zr/live-2b-think.webp".equals(path)
+                                    ? bridge.getZrRobotThinkAssetFile()
+                                    : bridge.getZrRobotAssetFile()));
+            if (asset == null || !asset.isFile()) return null;
+            try {
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Cache-Control", "no-store, no-cache, must-revalidate");
+                headers.put("Content-Length", String.valueOf(asset.length()));
+                return new WebResourceResponse("image/webp", null, 200, "OK", headers, new FileInputStream(asset));
+            } catch (IOException e) {
+                return null;
+            }
+        }
+
         String rel = path.startsWith("/") ? path.substring(1) : path;
         File target = new File(webDir, rel);
         try {
@@ -72,7 +92,7 @@ public final class LocalAssetServer {
             String enc = mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") || mime.contains("svg")
                     ? "utf-8" : null;
             Map<String, String> headers = new HashMap<>();
-            headers.put("Cache-Control", rel.startsWith("zr/") ? "no-cache" : "public, max-age=31536000, immutable");
+            headers.put("Cache-Control", rel.startsWith("zr/") ? "no-store, no-cache, must-revalidate" : "public, max-age=31536000, immutable");
             return new WebResourceResponse(mime, enc, 200, "OK", headers, new FileInputStream(target));
         } catch (IOException e) {
             return null;
@@ -103,6 +123,7 @@ public final class LocalAssetServer {
         if (lower.endsWith(".woff")) return "font/woff";
         if (lower.endsWith(".ttf")) return "font/ttf";
         if (lower.endsWith(".mp3")) return "audio/mpeg";
+        if (lower.endsWith(".mp4")) return "video/mp4";
         if (lower.endsWith(".wasm")) return "application/wasm";
         return "application/octet-stream";
     }

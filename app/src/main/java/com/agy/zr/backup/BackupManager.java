@@ -2,9 +2,12 @@ package com.agy.zr.backup;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.media.MediaScannerConnection;
+import android.database.Cursor;
 import android.net.Uri;
-import android.os.Environment;
+import android.provider.OpenableColumns;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
 
 import com.agy.zr.runtime.RuntimePaths;
 
@@ -17,6 +20,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URLDecoder;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -38,10 +43,22 @@ public final class BackupManager {
         void onStateChanged(String stateJson);
     }
 
+    public interface RestoreCallback {
+        void onComplete(int restoredCount, String errorMessage);
+    }
+
+    private static final int MAX_RESTORE_ENTRIES = 50_000;
+    private static final long MAX_RESTORE_BYTES = 2L * 1024L * 1024L * 1024L;
+
     private static final String PREFS = "zr_backup_prefs";
     private static final String KEY_OPT_CONV = "opt_conv";
     private static final String KEY_OPT_SKILLS = "opt_skills";
     private static final String KEY_OPT_PROJ = "opt_proj";
+    private static final String KEY_LAST_URI = "last_uri";
+    private static final String KEY_LAST_NAME = "last_name";
+    private static final String KEY_LAST_FOLDER = "last_folder";
+    private static final String DEFAULT_DOWNLOADS_DOC_URI =
+            "content://com.android.externalstorage.documents/document/primary%3ADownload";
 
     private static final int CAT_EXCLUDE = 0;
     private static final int CAT_CONV = 1;
@@ -106,8 +123,77 @@ public final class BackupManager {
                 .apply();
     }
 
+    public String suggestedBackupFileName() {
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+        return "Antigravity-ZR-Backup-" + stamp + ".zip";
+    }
+
+    public Uri getInitialPickerUri() {
+        SharedPreferences sp = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String saved = sp.getString(KEY_LAST_URI, "");
+        if (saved != null && !saved.isEmpty()) {
+            try {
+                return Uri.parse(saved);
+            } catch (Throwable ignored) {
+            }
+        }
+        return Uri.parse(DEFAULT_DOWNLOADS_DOC_URI);
+    }
+
+    private void persistLastBackup(Uri uri, String displayName, String folderLabel) {
+        SharedPreferences.Editor ed = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        if (uri != null) ed.putString(KEY_LAST_URI, uri.toString());
+        if (displayName != null) ed.putString(KEY_LAST_NAME, displayName);
+        if (folderLabel != null) ed.putString(KEY_LAST_FOLDER, folderLabel);
+        ed.apply();
+    }
+
+    private String queryDisplayName(Uri uri) {
+        if (uri == null) return "";
+        try (Cursor c = appContext.getContentResolver().query(
+                uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    String n = c.getString(idx);
+                    if (n != null && !n.trim().isEmpty()) return n.trim();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        if (last == null) return "Antigravity-ZR-Backup.zip";
+        int slash = last.lastIndexOf('/');
+        return slash >= 0 ? last.substring(slash + 1) : last;
+    }
+
+    private String deriveFolderLabel(Uri uri) {
+        if (uri == null) return "Download";
+        try {
+            String decoded = URLDecoder.decode(uri.toString(), "UTF-8");
+            int idx = decoded.indexOf("primary:");
+            if (idx >= 0) {
+                String rel = decoded.substring(idx + "primary:".length());
+                int slash = rel.lastIndexOf('/');
+                if (slash > 0) return rel.substring(0, slash);
+                return "Internal Storage";
+            }
+            String auth = uri.getAuthority();
+            if (auth != null) {
+                if (auth.contains("downloads")) return "Download";
+                if (auth.contains("docs.storage") || auth.contains("drive")) return "Google Drive";
+                if (auth.contains("externalstorage")) return "Storage";
+            }
+        } catch (Throwable ignored) {
+        }
+        return "Selected folder";
+    }
+
     public String getStateJson() {
         boolean[] opts = getSavedOptions();
+        SharedPreferences sp = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String savedName = sp.getString(KEY_LAST_NAME, "");
+        String savedFolder = sp.getString(KEY_LAST_FOLDER, "");
         synchronized (STATE_LOCK) {
             long selBytes = (opts[0] ? sConvBytes : 0L)
                     + (opts[1] ? sSkillsBytes : 0L)
@@ -122,6 +208,8 @@ public final class BackupManager {
                 o.put("progressPercent", sProgressPercent);
                 o.put("statusText", sStatusText);
                 o.put("lastPath", sLastPath);
+                o.put("lastName", savedName != null ? savedName : "");
+                o.put("lastFolder", savedFolder != null ? savedFolder : "");
                 o.put("error", sError);
                 o.put("optConv", opts[0]);
                 o.put("optSkills", opts[1]);
@@ -154,7 +242,7 @@ public final class BackupManager {
         });
     }
 
-    public void exportBackupAsync(final boolean conv, final boolean skills, final boolean proj, final StateListener listener) {
+    public void exportBackupToUriAsync(final Uri destUri, final boolean conv, final boolean skills, final boolean proj, final StateListener listener) {
         setOptions(conv, skills, proj);
         if (!conv && !skills && !proj) {
             synchronized (STATE_LOCK) {
@@ -177,13 +265,16 @@ public final class BackupManager {
 
         EXECUTOR.execute(() -> {
             try {
-                File out = exportBackupSync(conv, skills, proj, listener);
+                exportBackupToUriSync(destUri, conv, skills, proj, listener);
+                String name = queryDisplayName(destUri);
+                String folder = deriveFolderLabel(destUri);
+                persistLastBackup(destUri, name, folder);
                 synchronized (STATE_LOCK) {
                     sBusy = false;
                     sPhase = "done";
                     sProgressPercent = 100;
-                    sStatusText = "Saved " + out.getName();
-                    sLastPath = out.getAbsolutePath();
+                    sStatusText = "Saved " + name + " (" + folder + ")";
+                    sLastPath = name;
                     sError = "";
                 }
             } catch (Throwable t) {
@@ -199,12 +290,7 @@ public final class BackupManager {
         });
     }
 
-    public File exportBackupToDownloads() throws IOException {
-        boolean[] opts = getSavedOptions();
-        return exportBackupSync(opts[0], opts[1], opts[2], null);
-    }
-
-    private File exportBackupSync(boolean conv, boolean skills, boolean proj, StateListener listener) throws IOException {
+    private void exportBackupToUriSync(Uri destUri, boolean conv, boolean skills, boolean proj, StateListener listener) throws IOException {
         File gemini = paths.geminiDir();
         if (!gemini.isDirectory()) {
             throw new IOException("No user data found in .gemini");
@@ -223,19 +309,14 @@ public final class BackupManager {
         if (selected.isEmpty()) {
             throw new IOException("No matching files found for the selected categories.");
         }
-
-        File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-        if (downloads == null || (!downloads.exists() && !downloads.mkdirs())) {
-            downloads = appContext.getExternalFilesDir(null);
+        OutputStream rawOut = appContext.getContentResolver().openOutputStream(destUri, "w");
+        if (rawOut == null) {
+            throw new IOException("Cannot write to the selected location.");
         }
-        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
-        File outFile = new File(downloads, "Antigravity-ZR-Backup-" + stamp + ".zip");
-        File tmpFile = new File(downloads, ".Antigravity-ZR-Backup-" + stamp + ".zip.part");
-
         long writtenBytes = 0L;
         int lastPct = -1;
         byte[] buf = new byte[65536];
-        try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tmpFile), 65536))) {
+        try (ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(rawOut, 65536))) {
             int count = selected.size();
             for (int i = 0; i < count; i++) {
                 FileItem item = selected.get(i);
@@ -261,19 +342,38 @@ public final class BackupManager {
                 }
             }
             zos.flush();
-        } catch (IOException ex) {
-            if (tmpFile.exists()) tmpFile.delete();
-            throw ex;
         }
-        if (outFile.exists()) outFile.delete();
-        if (!tmpFile.renameTo(outFile)) {
-            throw new IOException("Cannot finalize backup ZIP at " + outFile.getAbsolutePath());
+    }
+
+    public boolean restoreFromUriAsync(final Uri uri, final Runnable beforeRestore, final RestoreCallback cb) {
+        synchronized (STATE_LOCK) {
+            if (sBusy) return false;
+            sBusy = true;
+            sPhase = "restoring";
+            sProgressPercent = 0;
+            sStatusText = "Restoring backup...";
+            sError = "";
         }
-        try {
-            MediaScannerConnection.scanFile(appContext, new String[] { outFile.getAbsolutePath() }, null, null);
-        } catch (Throwable ignored) {
-        }
-        return outFile;
+        EXECUTOR.execute(() -> {
+            int count = 0;
+            String err = null;
+            try {
+                if (beforeRestore != null) beforeRestore.run();
+                count = restoreFromUri(uri);
+            } catch (Throwable t) {
+                err = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            } finally {
+                synchronized (STATE_LOCK) {
+                    sBusy = false;
+                    sPhase = err == null ? "done" : "error";
+                    sProgressPercent = err == null ? 100 : 0;
+                    sStatusText = err == null ? ("Restored " + count + " files") : "";
+                    sError = err != null ? err : "";
+                }
+            }
+            if (cb != null) cb.onComplete(count, err);
+        });
+        return true;
     }
 
     public int restoreFromUri(Uri uri) throws IOException {
@@ -286,12 +386,17 @@ public final class BackupManager {
         gemini.mkdirs();
         String rootCanon = gemini.getCanonicalPath() + File.separator;
         int restored = 0;
+        int entries = 0;
+        long totalBytes = 0L;
         try (InputStream raw = appContext.getContentResolver().openInputStream(uri)) {
             if (raw == null) throw new IOException("Cannot open selected backup file");
             try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(raw, 65536))) {
                 ZipEntry e;
                 byte[] buf = new byte[65536];
                 while ((e = zis.getNextEntry()) != null) {
+                    if (++entries > MAX_RESTORE_ENTRIES) {
+                        throw new IOException("Backup archive exceeds maximum entry limit");
+                    }
                     String name = e.getName().replace('\\', '/').replaceFirst("^/+", "");
                     if (name.isEmpty() || name.contains("..")) continue;
                     int cat = classifyRelativePath(name);
@@ -308,17 +413,51 @@ public final class BackupManager {
                     } else {
                         File parent = out.getParentFile();
                         if (parent != null) parent.mkdirs();
-                        try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out), 65536)) {
-                            int n;
-                            while ((n = zis.read(buf)) != -1) bos.write(buf, 0, n);
+                        File tmpOut = new File(parent != null ? parent : gemini, out.getName() + ".zr-restore.tmp");
+                        try {
+                            try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(tmpOut), 65536)) {
+                                int n;
+                                while ((n = zis.read(buf)) != -1) {
+                                    totalBytes += n;
+                                    if (totalBytes > MAX_RESTORE_BYTES) {
+                                        throw new IOException("Backup archive exceeds maximum uncompressed size");
+                                    }
+                                    bos.write(buf, 0, n);
+                                }
+                            }
+                            if (!tmpOut.renameTo(out)) {
+                                try (BufferedInputStream bis = new BufferedInputStream(new FileInputStream(tmpOut), 65536);
+                                     BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out), 65536)) {
+                                    int n;
+                                    while ((n = bis.read(buf)) != -1) bos.write(buf, 0, n);
+                                }
+                            }
+                        } finally {
+                            if (tmpOut.exists()) tmpOut.delete();
+                        }
+                        if (shouldBeExecutable(name)) {
+                            try {
+                                Os.chmod(out.getAbsolutePath(), 0755);
+                            } catch (Throwable ignored) {
+                                out.setExecutable(true, true);
+                            }
                         }
                         restored++;
                     }
                 }
             }
         }
+        if (restored == 0) {
+            throw new IOException("Selected file is not a valid backup or has no matching entries.");
+        }
         sStatsComputedAtMs = 0L;
         return restored;
+    }
+
+    private static boolean shouldBeExecutable(String relPath) {
+        String lower = relPath.toLowerCase(Locale.US);
+        return lower.startsWith("config/plugins/")
+                && (lower.contains("/bin/") || lower.endsWith(".sh"));
     }
 
     private void computeStatsInternal() {
@@ -355,10 +494,20 @@ public final class BackupManager {
         return out;
     }
 
+    private static boolean isSymlink(File f) {
+        try {
+            StructStat st = Os.lstat(f.getAbsolutePath());
+            return st != null && OsConstants.S_ISLNK(st.st_mode);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static void collectRecursive(File dir, String prefix, List<FileItem> out) {
         File[] kids = dir.listFiles();
         if (kids == null) return;
         for (File f : kids) {
+            if (isSymlink(f)) continue;
             String rel = prefix.isEmpty() ? f.getName() : prefix + "/" + f.getName();
             if (isExcludedRelPath(rel)) continue;
             if (f.isDirectory()) {
@@ -393,17 +542,26 @@ public final class BackupManager {
         int slash = lower.lastIndexOf('/');
         if (slash >= 0) base = lower.substring(slash + 1);
         if (base.contains("oauth")
-                || base.contains("token")
+                || base.equals("token")
+                || base.startsWith("token.")
+                || base.endsWith("_token")
+                || base.endsWith("_token.json")
+                || base.equals(".env")
+                || base.startsWith(".env.")
+                || base.startsWith("credentials")
+                || base.startsWith("cookies")
+                || base.equals("hosts.yml")
                 || base.equals(".netrc")
                 || base.endsWith(".jks")
                 || base.endsWith(".keystore")
                 || base.endsWith(".p12")
                 || base.endsWith(".pem")
                 || base.endsWith(".key")
-                || base.startsWith("adbkey")
                 || base.equals("known_hosts")
                 || base.equals("id_rsa")
                 || base.equals("id_ed25519")
+                || base.equals("id_ecdsa")
+                || base.equals("id_dsa")
                 || base.endsWith(".tmp")
                 || base.endsWith(".part")
                 || base.endsWith(".lock")) {

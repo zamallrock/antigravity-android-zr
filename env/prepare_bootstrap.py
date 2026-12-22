@@ -9,15 +9,21 @@ import sys
 import tarfile
 import zipfile
 
-OLD_BASE = b"/data/data/com.termux/"
-NEW_BASE = b"/data/data/com.agy.zr/"
-assert len(OLD_BASE) == len(NEW_BASE) == 22
+OLD_DATA = b"data/data/com.termux"
+NEW_DATA = b"data/data/com.agy.zr"
+OLD_USER = b"data/user/0/com.termux"
+NEW_USER = b"data/user/0/com.agy.zr"
+assert len(OLD_DATA) == len(NEW_DATA) == 20
+assert len(OLD_USER) == len(NEW_USER) == 22
 
 
 def rewrite_bytes(data: bytes) -> bytes:
-    if OLD_BASE in data:
-        return data.replace(OLD_BASE, NEW_BASE)
-    return data
+    out = data
+    if OLD_DATA in out:
+        out = out.replace(OLD_DATA, NEW_DATA)
+    if OLD_USER in out:
+        out = out.replace(OLD_USER, NEW_USER)
+    return out
 
 
 def _extract_order_key(name: str):
@@ -53,8 +59,11 @@ def build_bootstrap(zip_path: str, out_tar_gz: str):
                     if "\u2190" in line:
                         target, link_path = line.split("\u2190", 1)
                         target = target.replace(
-                            "/data/data/com.termux/",
-                            "/data/data/com.agy.zr/",
+                            "data/data/com.termux",
+                            "data/data/com.agy.zr",
+                        ).replace(
+                            "data/user/0/com.termux",
+                            "data/user/0/com.agy.zr",
                         )
                         symlinks.append((link_path.strip(), target.strip()))
                 continue

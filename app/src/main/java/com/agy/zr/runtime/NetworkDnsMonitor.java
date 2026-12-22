@@ -29,7 +29,7 @@ public final class NetworkDnsMonitor {
         this.paths = paths;
     }
 
-    public void writeNow() {
+    public synchronized void writeNow() {
         List<String> dns = collectDnsServers();
         StringBuilder sb = new StringBuilder();
         for (String ip : dns) {
@@ -97,8 +97,11 @@ public final class NetworkDnsMonitor {
                     LinkProperties lp = cm.getLinkProperties(active);
                     if (lp != null) {
                         for (InetAddress addr : lp.getDnsServers()) {
+                            if (addr.isLinkLocalAddress()) continue;
                             String host = addr.getHostAddress();
                             if (host == null || host.isEmpty()) continue;
+                            int pct = host.indexOf('%');
+                            if (pct > 0) host = host.substring(0, pct);
                             if (addr instanceof Inet4Address) {
                                 v4.add(host);
                             } else {

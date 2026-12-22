@@ -21,6 +21,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,8 +30,9 @@ import java.util.regex.Pattern;
 public final class CoreProcessSupervisor {
 
     private static final String TAG = "ZrCoreSupervisor";
-    private static final Pattern OPEN_URL_PATTERN = Pattern.compile("ANTIGRAVITY_OPEN_URL:\\s*(https?://\\S+)");
+    private static final Pattern OPEN_URL_PATTERN = Pattern.compile("^ANTIGRAVITY_OPEN_URL:\\s*(https?://\\S+)");
     private static final long[] BACKOFF_MS = {2000L, 5000L, 10000L};
+    private static final long MAX_CORE_LOG_BYTES = 2L * 1024L * 1024L;
 
     private final Context appContext;
     private final RuntimePaths paths;
@@ -37,6 +40,7 @@ public final class CoreProcessSupervisor {
     private final NetworkDnsMonitor dnsMonitor;
 
     private final Object lock = new Object();
+    private final AtomicInteger runGen = new AtomicInteger(0);
     private volatile boolean stopping = false;
     private volatile Process currentProcess = null;
     private volatile long lastActivityMs = System.currentTimeMillis();
@@ -73,47 +77,62 @@ public final class CoreProcessSupervisor {
                 return;
             }
             stopping = false;
-            supervisorThread = new Thread(this::runLoop, "ZrCoreSupervisor");
+            final int gen = runGen.incrementAndGet();
+            supervisorThread = new Thread(() -> runLoop(gen), "ZrCoreSupervisor");
             supervisorThread.setDaemon(true);
             supervisorThread.start();
         }
     }
 
     public void stop() {
+        Process p;
         synchronized (lock) {
             stopping = true;
-            Process p = currentProcess;
+            runGen.incrementAndGet();
+            p = currentProcess;
             currentProcess = null;
-            if (p != null) {
-                try {
-                    p.destroy();
-                } catch (Throwable ignored) {
-                }
-            }
             dnsMonitor.stop();
             CoreState.markStopped();
         }
+        destroyWithFallback(p);
     }
 
     public void restart() {
         touchActivity();
+        Process p;
+        boolean needStart;
         synchronized (lock) {
-            Process p = currentProcess;
-            if (p != null) {
-                try {
-                    p.destroy();
-                } catch (Throwable ignored) {
-                }
-            }
+            p = currentProcess;
+            needStart = stopping || supervisorThread == null || !supervisorThread.isAlive();
         }
-        if (stopping) {
+        destroyWithFallback(p);
+        if (needStart) {
             start();
         }
     }
 
-    private void runLoop() {
+    private static void destroyWithFallback(Process p) {
+        if (p == null) return;
+        try {
+            p.destroy();
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                if (!p.waitFor(2000L, TimeUnit.MILLISECONDS) && p.isAlive()) {
+                    p.destroyForcibly();
+                }
+            }
+        } catch (Throwable ignored) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && p.isAlive()) {
+                    p.destroyForcibly();
+                }
+            } catch (Throwable ignored2) {
+            }
+        }
+    }
+
+    private void runLoop(final int gen) {
         int consecutiveFailures = 0;
-        while (!stopping) {
+        while (!stopping && runGen.get() == gen) {
             long startedAt = System.currentTimeMillis();
             try {
                 CoreState.markStatus("Verifying runtime assets...");
@@ -121,6 +140,7 @@ public final class CoreProcessSupervisor {
                 dnsMonitor.start();
                 installer.installBionicEnvInBackground();
 
+                if (stopping || runGen.get() != gen) break;
                 CoreState.markStatus("Starting Antigravity ZR core (v" + BuildConfig.CORE_VERSION + ")...");
                 List<String> cmd = buildCoreCommand();
                 ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -129,7 +149,13 @@ public final class CoreProcessSupervisor {
                 CoreEnvironment.apply(appContext, paths, pb);
 
                 Process proc = pb.start();
-                currentProcess = proc;
+                synchronized (lock) {
+                    if (stopping || runGen.get() != gen) {
+                        destroyWithFallback(proc);
+                        break;
+                    }
+                    currentProcess = proc;
+                }
                 // Close stdin immediately so language_server does not wait for host metadata.
                 try {
                     proc.getOutputStream().close();
@@ -137,12 +163,12 @@ public final class CoreProcessSupervisor {
                 }
 
                 Thread logThread = startLogPump(proc);
-                boolean ready = waitForHttpReady(proc, 45_000L);
-                if (ready && !stopping) {
+                boolean ready = waitForHttpReady(proc, gen, 45_000L);
+                if (ready && !stopping && runGen.get() == gen) {
                     CoreState.markReady("http://127.0.0.1:" + CoreState.port());
-                } else if (!stopping && proc.isAlive()) {
+                } else if (!stopping && runGen.get() == gen && proc.isAlive()) {
                     CoreState.markError("Core engine timed out waiting for HTTP port " + CoreState.port());
-                    proc.destroy();
+                    destroyWithFallback(proc);
                 }
 
                 int exitCode = proc.waitFor();
@@ -150,7 +176,12 @@ public final class CoreProcessSupervisor {
                     logThread.join(1500L);
                 } catch (InterruptedException ignored) {
                 }
-                currentProcess = null;
+                synchronized (lock) {
+                    if (currentProcess == proc) {
+                        currentProcess = null;
+                    }
+                }
+                if (runGen.get() != gen) break;
                 CoreState.markStopped();
 
                 if (stopping) {
@@ -162,12 +193,14 @@ public final class CoreProcessSupervisor {
                 } else {
                     consecutiveFailures++;
                 }
-                long delay = BACKOFF_MS[Math.min(consecutiveFailures - 1, BACKOFF_MS.length - 1)];
+                long delay = consecutiveFailures <= 0
+                        ? 500L
+                        : BACKOFF_MS[Math.min(consecutiveFailures - 1, BACKOFF_MS.length - 1)];
                 Log.w(TAG, "Core exited with code " + exitCode + "; restarting in " + delay + "ms");
                 CoreState.markError("Engine exited (code " + exitCode + "). Retrying...");
                 Thread.sleep(delay);
             } catch (Throwable t) {
-                if (stopping) {
+                if (stopping || runGen.get() != gen) {
                     break;
                 }
                 consecutiveFailures++;
@@ -224,21 +257,38 @@ public final class CoreProcessSupervisor {
     private Thread startLogPump(final Process proc) {
         Thread t = new Thread(() -> {
             paths.logsDir().mkdirs();
+            File logFile = paths.coreLogFile();
+            long written = 0L;
+            BufferedWriter bw = null;
             try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8));
-                 BufferedWriter bw = new BufferedWriter(
-                    new OutputStreamWriter(new FileOutputStream(paths.coreLogFile(), false), StandardCharsets.UTF_8))) {
+                    new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                bw = new BufferedWriter(
+                        new OutputStreamWriter(new FileOutputStream(logFile, false), StandardCharsets.UTF_8));
                 String line;
                 while ((line = br.readLine()) != null) {
+                    if (written > MAX_CORE_LOG_BYTES) {
+                        bw.close();
+                        bw = new BufferedWriter(
+                                new OutputStreamWriter(new FileOutputStream(logFile, false), StandardCharsets.UTF_8));
+                        written = 0L;
+                    }
                     bw.write(line);
                     bw.newLine();
                     bw.flush();
+                    written += line.length() + 1L;
                     Matcher m = OPEN_URL_PATTERN.matcher(line);
                     if (m.find()) {
                         openExternalUrl(m.group(1));
                     }
                 }
             } catch (Throwable ignored) {
+            } finally {
+                if (bw != null) {
+                    try {
+                        bw.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
             }
         }, "ZrCoreLogPump");
         t.setDaemon(true);
@@ -256,10 +306,10 @@ public final class CoreProcessSupervisor {
         }
     }
 
-    private boolean waitForHttpReady(Process proc, long timeoutMs) {
+    private boolean waitForHttpReady(Process proc, int gen, long timeoutMs) {
         long deadline = System.currentTimeMillis() + timeoutMs;
         String urlStr = "http://127.0.0.1:" + CoreState.port() + "/";
-        while (!stopping && proc.isAlive() && System.currentTimeMillis() < deadline) {
+        while (!stopping && runGen.get() == gen && proc.isAlive() && System.currentTimeMillis() < deadline) {
             HttpURLConnection conn = null;
             try {
                 conn = (HttpURLConnection) new URL(urlStr).openConnection();

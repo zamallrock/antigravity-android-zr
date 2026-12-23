@@ -75,7 +75,13 @@ public final class AppHtmlInjector {
             sb.append("getPonytailBandState:function(){return _nb.getPonytailBandState(_bt);},");
             sb.append("setPonytailBandOverride:function(m,v){return _nb.setPonytailBandOverride(_bt,String(m||''),!!v);},");
             sb.append("getZrRobotState:function(){return _nb.getZrRobotState(_bt);},");
-            sb.append("setZrRobotEnabled:function(e){return _nb.setZrRobotEnabled(_bt,!!e);}");
+            sb.append("setZrRobotEnabled:function(e){return _nb.setZrRobotEnabled(_bt,!!e);},");
+            sb.append("getZragyState:function(){return _nb.getZragyState(_bt);},");
+            sb.append("openZragyLogin:function(){return _nb.openZragyLogin(_bt);},");
+            sb.append("importZragyCookies:function(){return _nb.importZragyCookies(_bt);},");
+            sb.append("setZragyActiveAccount:function(i){return _nb.setZragyActiveAccount(_bt,String(i||''));},");
+            sb.append("removeZragyAccount:function(i){return _nb.removeZragyAccount(_bt,String(i||''));},");
+            sb.append("setZragyDefaultRelay:function(e){return _nb.setZragyDefaultRelay(_bt,!!e);}");
             sb.append("});");
             sb.append("try{Object.defineProperty(window,'Android',{value:_api,writable:false,configurable:false});}catch(_e2){window.Android=_api;}");
             sb.append("window.AndroidBridge=window.Android;");

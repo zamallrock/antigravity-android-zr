@@ -43,6 +43,7 @@ public final class MainActivity extends Activity implements CoreState.Listener {
     private static final int REQ_MIC_PERM = 4003;
     private static final int REQ_NOTIF_PERM = 4004;
     private static final int REQ_EXPORT_BACKUP = 4006;
+    private static final int REQ_ZRAGY_COOKIES = 4007;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebView webView;
@@ -227,6 +228,34 @@ public final class MainActivity extends Activity implements CoreState.Listener {
         });
     }
 
+    public void pushZragyStateToWeb(final String stateJson) {
+        if (webView == null || stateJson == null) return;
+        mainHandler.post(() -> {
+            if (webView == null || isDestroyed()) return;
+            webView.evaluateJavascript(
+                    "window.__zrOnZragyChanged&&window.__zrOnZragyChanged("
+                            + org.json.JSONObject.quote(stateJson) + ");",
+                    null);
+        });
+    }
+
+    public void openZragyLoginDialog() {
+        ZragyLoginDialog.show(this, () -> pushZragyStateToWeb(bridge.getZragyState(bridge.authToken())));
+    }
+
+    public void openZragyCookiesPicker() {
+        mainHandler.post(() -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                startActivityForResult(i, REQ_ZRAGY_COOKIES);
+            } catch (Throwable t) {
+                Toast.makeText(this, "Cannot open file picker", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
     public void scheduleFallbackSplashDismiss() {
         mainHandler.postDelayed(() -> {
             if (!uiReadySignaled && pageLoaded && webView != null) {
@@ -397,6 +426,27 @@ public final class MainActivity extends Activity implements CoreState.Listener {
             if (!started) {
                 Toast.makeText(this, "Backup or restore already in progress", Toast.LENGTH_SHORT).show();
             }
+        } else if (requestCode == REQ_ZRAGY_COOKIES && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            new Thread(() -> {
+                try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
+                    if (is == null) throw new IllegalStateException("Cannot read selected file");
+                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                    String text = bos.toString("UTF-8");
+                    String label = ZragyLoginDialog.saveAccountFromCookiesTxt(MainActivity.this, text);
+                    String state = bridge.getZragyState(bridge.authToken());
+                    mainHandler.post(() -> {
+                        Toast.makeText(MainActivity.this, "ZRagy cookies diimpor: " + label, Toast.LENGTH_LONG).show();
+                        pushZragyStateToWeb(state);
+                    });
+                } catch (Throwable t) {
+                    mainHandler.post(() -> Toast.makeText(MainActivity.this,
+                            "Gagal impor cookies.txt: " + t.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }, "zr-zragy-cookies-import").start();
         }
     }
 

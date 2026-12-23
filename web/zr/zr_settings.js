@@ -165,6 +165,20 @@
       bandTitle: 'Show ZR Ponytail Band',
       bandDesc: 'Show the compact status band above the chat input when the ZR Ponytail plugin is enabled (without typing /zrponytail band).',
       bandNeedPlugin: 'Install and enable ZR Ponytail from Plugins > Marketplace first.',
+      zragySection: 'ZRagy (Gemini Web)',
+      zragyConnected: 'Connected Accounts ({count})',
+      zragyQuotaNote: 'Separate token & quota from local Antigravity',
+      zragyEmpty: 'No Gemini Web accounts connected yet.',
+      zragyBadgeActive: 'Active',
+      zragyBadgeReady: 'Ready',
+      zragyBadgeCooldown: 'Limit 429',
+      zragyMetaFmt: ' · {models} models · {reqs} req today',
+      zragyRemove: 'Remove',
+      zragyRelayTitle: 'Auto-enable on new chats',
+      zragyRelayDesc: 'When enabled, new chats connect directly to Gemini Web without typing /zragy.',
+      zragyAddBtn: '+ Add Gemini Web Account',
+      zragyImportBtn: 'Advanced: Import cookies.txt',
+      zragyAccountFallback: 'account-',
       idle0: 'Never',
       idle5: '5 minutes',
       idle10: '10 minutes',
@@ -226,6 +240,20 @@
       bandTitle: 'Tampilkan ZR Ponytail Band',
       bandDesc: 'Tampilkan bilah status ringkas di atas kotak ketik chat saat plugin ZR Ponytail aktif (tanpa mengetik /zrponytail band).',
       bandNeedPlugin: 'Pasang dan aktifkan plugin ZR Ponytail di Plugins > Marketplace terlebih dulu.',
+      zragySection: 'ZRagy (Gemini Web)',
+      zragyConnected: 'Akun Terhubung ({count})',
+      zragyQuotaNote: 'Kuota & token terpisah dari Antigravity lokal',
+      zragyEmpty: 'Belum ada akun Gemini Web yang terhubung.',
+      zragyBadgeActive: 'Aktif',
+      zragyBadgeReady: 'Siap',
+      zragyBadgeCooldown: 'Limit 429',
+      zragyMetaFmt: ' · {models} model · {reqs} req hari ini',
+      zragyRemove: 'Hapus',
+      zragyRelayTitle: 'Aktif otomatis di chat baru',
+      zragyRelayDesc: 'Bila aktif, chat baru langsung terhubung ke Gemini Web tanpa mengetik /zragy.',
+      zragyAddBtn: '+ Tambah Akun Gemini Web',
+      zragyImportBtn: 'Opsi lanjutan: Impor cookies.txt',
+      zragyAccountFallback: 'akun-',
       idle0: 'Jangan Pernah',
       idle5: '5 menit',
       idle10: '10 menit',
@@ -287,6 +315,20 @@
       bandTitle: 'Mostrar ZR Ponytail Band',
       bandDesc: 'Muestra la barra compacta de estado sobre el cuadro de chat cuando ZR Ponytail está activo (sin escribir /zrponytail band).',
       bandNeedPlugin: 'Instala y activa ZR Ponytail en Plugins > Marketplace primero.',
+      zragySection: 'ZRagy (Gemini Web)',
+      zragyConnected: 'Cuentas conectadas ({count})',
+      zragyQuotaNote: 'Cuota y tokens separados de Antigravity local',
+      zragyEmpty: 'Aún no hay cuentas de Gemini Web conectadas.',
+      zragyBadgeActive: 'Activa',
+      zragyBadgeReady: 'Lista',
+      zragyBadgeCooldown: 'Límite 429',
+      zragyMetaFmt: ' · {models} modelos · {reqs} req hoy',
+      zragyRemove: 'Eliminar',
+      zragyRelayTitle: 'Activar automáticamente en nuevos chats',
+      zragyRelayDesc: 'Si está activo, los nuevos chats se conectan a Gemini Web sin escribir /zragy.',
+      zragyAddBtn: '+ Añadir cuenta de Gemini Web',
+      zragyImportBtn: 'Avanzado: Importar cookies.txt',
+      zragyAccountFallback: 'cuenta-',
       idle0: 'Nunca',
       idle5: '5 minutos',
       idle10: '10 minutos',
@@ -348,6 +390,20 @@
       bandTitle: 'Показать ZR Ponytail Band',
       bandDesc: 'Показывает компактную панель статуса над полем ввода чата при активном плагине ZR Ponytail (без команды /zrponytail band).',
       bandNeedPlugin: 'Сначала установите и включите плагин ZR Ponytail в Plugins > Marketplace.',
+      zragySection: 'ZRagy (Gemini Web)',
+      zragyConnected: 'Подключённые аккаунты ({count})',
+      zragyQuotaNote: 'Отдельная квота и токены от локального Antigravity',
+      zragyEmpty: 'Аккаунты Gemini Web ещё не подключены.',
+      zragyBadgeActive: 'Активен',
+      zragyBadgeReady: 'Готов',
+      zragyBadgeCooldown: 'Лимит 429',
+      zragyMetaFmt: ' · {models} мод. · {reqs} запр. сегодня',
+      zragyRemove: 'Удалить',
+      zragyRelayTitle: 'Автовключение в новых чатах',
+      zragyRelayDesc: 'Если включено, новые чаты сразу подключаются к Gemini Web без команды /zragy.',
+      zragyAddBtn: '+ Добавить аккаунт Gemini Web',
+      zragyImportBtn: 'Дополнительно: импорт cookies.txt',
+      zragyAccountFallback: 'аккаунт-',
       idle0: 'Никогда',
       idle5: '5 минут',
       idle10: '10 минут',
@@ -409,6 +465,20 @@
       bandTitle: 'إظهار شريط ZR Ponytail',
       bandDesc: 'إظهار شريط الحالة المدمج فوق مربع المحادثة عند تفعيل إضافة ZR Ponytail (دون كتابة /zrponytail band).',
       bandNeedPlugin: 'ثبّت وفعّل إضافة ZR Ponytail من Plugins > Marketplace أولاً.',
+      zragySection: 'ZRagy (Gemini Web)',
+      zragyConnected: 'الحسابات المتصلة ({count})',
+      zragyQuotaNote: 'حصة ورموز منفصلة عن Antigravity المحلي',
+      zragyEmpty: 'لا توجد حسابات Gemini Web متصلة بعد.',
+      zragyBadgeActive: 'نشط',
+      zragyBadgeReady: 'جاهز',
+      zragyBadgeCooldown: 'حد 429',
+      zragyMetaFmt: ' · {models} نماذج · {reqs} طلب اليوم',
+      zragyRemove: 'إزالة',
+      zragyRelayTitle: 'تفعيل تلقائي في المحادثات الجديدة',
+      zragyRelayDesc: 'عند التفعيل، تتصل المحادثات الجديدة بـ Gemini Web تلقائياً دون كتابة /zragy.',
+      zragyAddBtn: '+ إضافة حساب Gemini Web',
+      zragyImportBtn: 'متقدم: استيراد cookies.txt',
+      zragyAccountFallback: 'حساب-',
       idle0: 'أبداً',
       idle5: '5 دقائق',
       idle10: '10 دقائق',
@@ -470,6 +540,20 @@
       bandTitle: '显示 ZR Ponytail 状态栏',
       bandDesc: '启用 ZR Ponytail 插件时在聊天输入框上方显示紧凑状态栏（无需输入 /zrponytail band）。',
       bandNeedPlugin: '请先在 Plugins > Marketplace 安装并启用 ZR Ponytail 插件。',
+      zragySection: 'ZRagy (Gemini Web)',
+      zragyConnected: '已连接账号 ({count})',
+      zragyQuotaNote: '与本地 Antigravity 独立的配额与令牌',
+      zragyEmpty: '尚未连接任何 Gemini Web 账号。',
+      zragyBadgeActive: '当前',
+      zragyBadgeReady: '就绪',
+      zragyBadgeCooldown: '限流 429',
+      zragyMetaFmt: ' · {models} 个模型 · 今日 {reqs} 次请求',
+      zragyRemove: '移除',
+      zragyRelayTitle: '新建对话时自动启用',
+      zragyRelayDesc: '开启后，新对话将直接连接 Gemini Web，无需输入 /zragy。',
+      zragyAddBtn: '+ 添加 Gemini Web 账号',
+      zragyImportBtn: '高级选项：导入 cookies.txt',
+      zragyAccountFallback: '账号-',
       idle0: '从不',
       idle5: '5 分钟',
       idle10: '10 分钟',
@@ -531,6 +615,20 @@
       bandTitle: '顯示 ZR Ponytail 狀態列',
       bandDesc: '啟用 ZR Ponytail 外掛時在聊天輸入框上方顯示精簡狀態列（無需輸入 /zrponytail band）。',
       bandNeedPlugin: '請先在 Plugins > Marketplace 安裝並啟用 ZR Ponytail 外掛。',
+      zragySection: 'ZRagy (Gemini Web)',
+      zragyConnected: '已連線帳號 ({count})',
+      zragyQuotaNote: '與本機 Antigravity 獨立的配額與權杖',
+      zragyEmpty: '尚未連線任何 Gemini Web 帳號。',
+      zragyBadgeActive: '使用中',
+      zragyBadgeReady: '就緒',
+      zragyBadgeCooldown: '限流 429',
+      zragyMetaFmt: ' · {models} 個模型 · 今日 {reqs} 次請求',
+      zragyRemove: '移除',
+      zragyRelayTitle: '新建對話時自動啟用',
+      zragyRelayDesc: '開啟後，新對話將直接連線至 Gemini Web，無需輸入 /zragy。',
+      zragyAddBtn: '+ 新增 Gemini Web 帳號',
+      zragyImportBtn: '進階選項：匯入 cookies.txt',
+      zragyAccountFallback: '帳號-',
       idle0: '永不',
       idle5: '5 分鐘',
       idle10: '10 分鐘',
@@ -1849,6 +1947,180 @@
     syncSwitchState(bandSwEl, !!(bandReady && bst.bandVisible));
   }
 
+  function readZragyState() {
+    try {
+      if (window.Android && typeof window.Android.getZragyState === 'function') {
+        var raw = window.Android.getZragyState();
+        if (raw) return JSON.parse(raw);
+      }
+    } catch (_) {}
+    return { installed: false, pluginEnabled: false, defaultRelay: false, activeAccountId: '', accounts: [] };
+  }
+
+  function renderZragySection(anchor) {
+    var st = readZragyState();
+    var existing = document.getElementById('zr-settings-zragy-section');
+    // Strictly modular: hide completely when zragy plugin is not installed or disabled.
+    if (!(st.installed && st.pluginEnabled)) {
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      return;
+    }
+    var sec = existing;
+    var card;
+    if (!sec) {
+      var sh = makeSectionShell('zr-settings-zragy-section', 'zr-zragy-h3');
+      sec = sh.sec;
+      card = sh.card;
+      card.id = 'zr-zragy-card';
+      if (anchor.firstChild) anchor.insertBefore(sec, anchor.firstChild);
+      else anchor.appendChild(sec);
+    } else {
+      card = document.getElementById('zr-zragy-card');
+    }
+    setTextIfChanged(document.getElementById('zr-zragy-h3'), tCopy('zragySection'));
+    if (!card) return;
+    while (card.firstChild) card.removeChild(card.firstChild);
+
+    var accounts = Array.isArray(st.accounts) ? st.accounts : [];
+    var header = document.createElement('div');
+    header.style.cssText = 'padding:12px 14px;border-bottom:1px solid rgba(148,163,184,0.16);display:flex;justify-content:space-between;align-items:center;';
+    var hTitle = document.createElement('span');
+    hTitle.style.cssText = 'font-size:13px;font-weight:600;';
+    hTitle.textContent = tCopy('zragyConnected').replace('{count}', String(accounts.length));
+    var hSub = document.createElement('span');
+    hSub.style.cssText = 'font-size:11px;opacity:0.7;';
+    hSub.textContent = tCopy('zragyQuotaNote');
+    header.appendChild(hTitle);
+    header.appendChild(hSub);
+    card.appendChild(header);
+
+    if (accounts.length === 0) {
+      var empty = document.createElement('div');
+      empty.style.cssText = 'padding:12px 14px;font-size:12px;opacity:0.75;border-bottom:1px solid rgba(148,163,184,0.12);';
+      empty.textContent = tCopy('zragyEmpty');
+      card.appendChild(empty);
+    } else {
+      accounts.forEach(function (acc) {
+        var isActive = acc.status === 'active';
+        var isCooldown = acc.status === 'cooldown_429';
+        var row = document.createElement('div');
+        row.style.cssText = 'padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid rgba(148,163,184,0.12);' + (isActive ? 'background:rgba(34,197,94,0.08);' : '');
+        var left = document.createElement('button');
+        left.type = 'button';
+        left.style.cssText = 'flex:1;min-height:44px;background:transparent;border:none;color:inherit;text-align:left;padding:0;display:flex;flex-direction:column;justify-content:center;cursor:pointer;';
+        var label = acc.email && acc.email.length ? acc.email : (tCopy('zragyAccountFallback') + String(acc.id || '').slice(0, 6));
+        var badge = isCooldown ? tCopy('zragyBadgeCooldown') : (isActive ? tCopy('zragyBadgeActive') : tCopy('zragyBadgeReady'));
+        var lTop = document.createElement('span');
+        lTop.style.cssText = 'font-size:13px;font-weight:' + (isActive ? '600' : '400') + ';display:flex;align-items:center;';
+        var dot = document.createElement('span');
+        dot.setAttribute('aria-hidden', 'true');
+        if (isActive) {
+          dot.style.cssText = 'width:10px;height:10px;border-radius:50%;display:inline-block;flex-shrink:0;margin-right:8px;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,0.22);';
+        } else if (isCooldown) {
+          dot.style.cssText = 'width:10px;height:10px;border-radius:50%;display:inline-block;flex-shrink:0;margin-right:8px;background:#f59e0b;';
+        } else {
+          dot.style.cssText = 'width:10px;height:10px;border-radius:50%;display:inline-block;flex-shrink:0;margin-right:8px;background:transparent;border:1.5px solid rgba(148,163,184,0.65);box-sizing:border-box;';
+        }
+        var labelEl = document.createElement('span');
+        labelEl.textContent = label;
+        lTop.appendChild(dot);
+        lTop.appendChild(labelEl);
+        var lMeta = document.createElement('span');
+        lMeta.style.cssText = 'font-size:11px;opacity:0.72;padding-left:18px;';
+        var badgeEl = document.createElement('span');
+        badgeEl.textContent = badge;
+        if (isActive) {
+          badgeEl.style.cssText = 'color:#4ade80;font-weight:600;opacity:1;';
+        } else if (isCooldown) {
+          badgeEl.style.cssText = 'color:#f59e0b;font-weight:600;opacity:1;';
+        }
+        var metaRest = document.createTextNode(
+          tCopy('zragyMetaFmt')
+            .replace('{models}', String(Number(acc.modelsCount) || 0))
+            .replace('{reqs}', String(Number(acc.requestsToday) || 0))
+        );
+        lMeta.appendChild(badgeEl);
+        lMeta.appendChild(metaRest);
+        left.appendChild(lTop);
+        left.appendChild(lMeta);
+        left.addEventListener('click', function () {
+          try {
+            if (window.Android && typeof window.Android.setZragyActiveAccount === 'function') {
+              window.Android.setZragyActiveAccount(String(acc.id || ''));
+            }
+          } catch (_) {}
+          renderZragySection(anchor);
+        });
+
+        var rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.textContent = tCopy('zragyRemove');
+        rmBtn.style.cssText = 'min-height:36px;padding:0 10px;border-radius:8px;border:1px solid rgba(248,113,113,0.4);background:transparent;color:#f87171;font-size:12px;cursor:pointer;';
+        rmBtn.addEventListener('click', function () {
+          try {
+            if (window.Android && typeof window.Android.removeZragyAccount === 'function') {
+              window.Android.removeZragyAccount(String(acc.id || ''));
+            }
+          } catch (_) {}
+          renderZragySection(anchor);
+        });
+        row.appendChild(left);
+        row.appendChild(rmBtn);
+        card.appendChild(row);
+      });
+    }
+
+    var relayRow = makeRowShell('zr-zragy-relay-title', 'zr-zragy-relay-desc');
+    var relaySw = makeSwitch('zr-zragy-relay-switch', !!st.defaultRelay, function (val) {
+      try {
+        if (window.Android && typeof window.Android.setZragyDefaultRelay === 'function') {
+          window.Android.setZragyDefaultRelay(!!val);
+        }
+      } catch (_) {}
+      renderZragySection(anchor);
+    }, 'zr-zragy-relay-title', 'zr-zragy-relay-desc');
+    relayRow.appendChild(relaySw);
+    card.appendChild(relayRow);
+    setTextIfChanged(document.getElementById('zr-zragy-relay-title'), tCopy('zragyRelayTitle'));
+    setTextIfChanged(document.getElementById('zr-zragy-relay-desc'), tCopy('zragyRelayDesc'));
+    syncSwitchState(relaySw, !!st.defaultRelay);
+
+    var actions = document.createElement('div');
+    actions.style.cssText = 'padding:12px 14px;display:flex;flex-direction:column;gap:8px;';
+    var addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.textContent = tCopy('zragyAddBtn');
+    addBtn.style.cssText = 'min-height:44px;width:100%;border-radius:10px;border:none;background:#690AAE;color:#ffffff;font-size:13px;font-weight:600;cursor:pointer;';
+    addBtn.addEventListener('click', function () {
+      try {
+        if (window.Android && typeof window.Android.openZragyLogin === 'function') {
+          window.Android.openZragyLogin();
+        }
+      } catch (_) {}
+    });
+    var impBtn = document.createElement('button');
+    impBtn.type = 'button';
+    impBtn.textContent = tCopy('zragyImportBtn');
+    impBtn.style.cssText = 'min-height:38px;width:100%;border-radius:10px;border:1px solid rgba(148,163,184,0.28);background:transparent;color:inherit;font-size:12px;opacity:0.85;cursor:pointer;';
+    impBtn.addEventListener('click', function () {
+      try {
+        if (window.Android && typeof window.Android.importZragyCookies === 'function') {
+          window.Android.importZragyCookies();
+        }
+      } catch (_) {}
+    });
+    actions.appendChild(addBtn);
+    actions.appendChild(impBtn);
+    card.appendChild(actions);
+  }
+
+  window.__zrOnZragyChanged = function () {
+    if (appScreenOpen) {
+      var anchor = document.getElementById('zr-application-settings-anchor');
+      if (anchor) renderZragySection(anchor);
+    }
+  };
+
   function refreshApplicationScreenContent() {
     ensureNavHooks();
     if (!appScreenOpen) return;
@@ -1857,11 +2129,12 @@
     setTextIfChanged(document.getElementById('zr-app-screen-subtitle'), tCopy('appZrSubtitle'));
     var anchor = document.getElementById('zr-application-settings-anchor');
     if (!anchor) return;
+    renderZragySection(anchor);
+    renderRobotSection(anchor);
     renderLanguageSection(anchor);
     renderUpdatesSection(anchor);
     renderBackupSection(anchor);
     renderToolbarSection(anchor);
-    renderRobotSection(anchor);
     renderPowerSection(anchor);
   }
 

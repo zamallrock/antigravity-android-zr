@@ -57,7 +57,7 @@ public final class ZrAndroidBridge {
     private static final ExecutorService ASYNC_IO = Executors.newFixedThreadPool(2);
 
     private static final String[] KNOWN_ZR_PLUGINS = {
-            "github", "zr-remotion", "zr-video-studio", "peakcut", "craft-anything", "zr-office", "zr-ponytail", "zr-theme"
+            "github", "zr-remotion", "zr-video-studio", "peakcut", "craft-anything", "zr-office", "zr-ponytail", "zr-theme", "zragy"
     };
 
     private final MainActivity activity;
@@ -1037,6 +1037,163 @@ public final class ZrAndroidBridge {
         } catch (Throwable ignored) {
         }
         return getZrRobotState(token);
+    }
+
+    @JavascriptInterface
+    public String getZragyState(String token) {
+        if (!isAuthorized(token)) {
+            return "{\"installed\":false,\"pluginEnabled\":false,\"defaultRelay\":false,\"activeAccountId\":\"\",\"accounts\":[]}";
+        }
+        try {
+            File configDir = new File(paths.geminiDir(), "config");
+            File pluginDir = new File(new File(configDir, "plugins"), "zragy");
+            boolean installed = new File(pluginDir, "plugin.json").isFile();
+            boolean pluginEnabled = installed;
+            if (installed) {
+                JSONObject cfg = readCachedConfigJson(new File(configDir, "config.json"));
+                JSONObject plugins = cfg != null ? cfg.optJSONObject("plugins") : null;
+                JSONObject entry = plugins != null ? plugins.optJSONObject("zragy") : null;
+                if (entry != null && entry.has("enabled")) {
+                    pluginEnabled = entry.optBoolean("enabled", true);
+                }
+            }
+
+            boolean defaultRelay = false;
+            String activeAccountId = "";
+            File zCfgFile = com.agy.zr.ui.ZragyLoginDialog.zragyConfigFile(activity);
+            if (zCfgFile.isFile()) {
+                try {
+                    JSONObject zCfg = new JSONObject(readFileUtf8(zCfgFile));
+                    defaultRelay = zCfg.optBoolean("default_relay", false);
+                    activeAccountId = zCfg.optString("active_account_id", "");
+                } catch (Throwable ignored) {
+                }
+            }
+
+            org.json.JSONArray accountsArr = new org.json.JSONArray();
+            long now = System.currentTimeMillis();
+            File accDir = com.agy.zr.ui.ZragyLoginDialog.zragyAccountsDir(activity);
+            File[] files = accDir.listFiles();
+            if (files != null) {
+                java.util.Arrays.sort(files);
+                for (File f : files) {
+                    if (!f.isFile() || !f.getName().endsWith(".json")) continue;
+                    try {
+                        JSONObject a = new JSONObject(readFileUtf8(f));
+                        String id = a.optString("id", "");
+                        if (id.isEmpty()) continue;
+                        long cooldown = a.optLong("cooldown_until_ms", 0L);
+                        String status = cooldown > now
+                                ? "cooldown_429"
+                                : (id.equals(activeAccountId) ? "active" : "ready");
+                        JSONObject item = new JSONObject();
+                        item.put("id", id);
+                        item.put("email", a.optString("email", ""));
+                        item.put("status", status);
+                        item.put("requestsToday", a.optLong("requests_today", 0L));
+                        org.json.JSONArray models = a.optJSONArray("available_models");
+                        item.put("modelsCount", models != null ? models.length() : 0);
+                        // NEVER expose raw cookie string to WebView JS.
+                        accountsArr.put(item);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+
+            JSONObject out = new JSONObject();
+            out.put("installed", installed);
+            out.put("pluginEnabled", pluginEnabled);
+            out.put("defaultRelay", defaultRelay);
+            out.put("activeAccountId", activeAccountId);
+            out.put("accounts", accountsArr);
+            return out.toString();
+        } catch (Throwable t) {
+            return "{\"installed\":false,\"pluginEnabled\":false,\"defaultRelay\":false,\"activeAccountId\":\"\",\"accounts\":[]}";
+        }
+    }
+
+    @JavascriptInterface
+    public void openZragyLogin(String token) {
+        if (!isAuthorized(token)) return;
+        activity.openZragyLoginDialog();
+    }
+
+    @JavascriptInterface
+    public void importZragyCookies(String token) {
+        if (!isAuthorized(token)) return;
+        activity.openZragyCookiesPicker();
+    }
+
+    @JavascriptInterface
+    public String setZragyActiveAccount(String token, String id) {
+        if (!isAuthorized(token)) return getZragyState(token);
+        try {
+            File cfgFile = com.agy.zr.ui.ZragyLoginDialog.zragyConfigFile(activity);
+            JSONObject cfg = cfgFile.isFile() ? new JSONObject(readFileUtf8(cfgFile)) : new JSONObject();
+            if (!cfg.has("default_model")) cfg.put("default_model", "auto-best");
+            if (!cfg.has("default_relay")) cfg.put("default_relay", false);
+            cfg.put("active_account_id", id != null ? id.trim() : "");
+            com.agy.zr.ui.ZragyLoginDialog.writeAtomic0600(cfgFile, cfg.toString(2));
+        } catch (Throwable ignored) {
+        }
+        triggerZragySyncSkills();
+        return getZragyState(token);
+    }
+
+    @JavascriptInterface
+    public String removeZragyAccount(String token, String id) {
+        if (!isAuthorized(token)) return getZragyState(token);
+        try {
+            String safeId = id != null ? id.replaceAll("[^A-Za-z0-9_-]", "") : "";
+            if (!safeId.isEmpty()) {
+                File f = new File(com.agy.zr.ui.ZragyLoginDialog.zragyAccountsDir(activity), safeId + ".json");
+                if (f.isFile()) f.delete();
+                File cfgFile = com.agy.zr.ui.ZragyLoginDialog.zragyConfigFile(activity);
+                if (cfgFile.isFile()) {
+                    JSONObject cfg = new JSONObject(readFileUtf8(cfgFile));
+                    if (safeId.equals(cfg.optString("active_account_id", ""))) {
+                        cfg.put("active_account_id", "");
+                        com.agy.zr.ui.ZragyLoginDialog.writeAtomic0600(cfgFile, cfg.toString(2));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        triggerZragySyncSkills();
+        return getZragyState(token);
+    }
+
+    private void triggerZragySyncSkills() {
+        final File zragyBin = new File(activity.getFilesDir(), ".gemini/config/plugins/zragy/bin/zragy");
+        if (!zragyBin.isFile() || !zragyBin.canExecute()) return;
+        ASYNC_IO.execute(() -> {
+            try {
+                File prefixDir = new File(activity.getFilesDir(), "usr");
+                ProcessBuilder pb = new ProcessBuilder(zragyBin.getAbsolutePath(), "sync-skills");
+                pb.environment().put("HOME", activity.getFilesDir().getAbsolutePath());
+                pb.environment().put("PREFIX", prefixDir.getAbsolutePath());
+                pb.environment().put("PATH", prefixDir.getAbsolutePath() + "/bin:/system/bin");
+                pb.redirectErrorStream(true);
+                Process p = pb.start();
+                p.waitFor(10, TimeUnit.SECONDS);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public String setZragyDefaultRelay(String token, boolean enabled) {
+        if (!isAuthorized(token)) return getZragyState(token);
+        try {
+            File cfgFile = com.agy.zr.ui.ZragyLoginDialog.zragyConfigFile(activity);
+            JSONObject cfg = cfgFile.isFile() ? new JSONObject(readFileUtf8(cfgFile)) : new JSONObject();
+            if (!cfg.has("default_model")) cfg.put("default_model", "auto-best");
+            if (!cfg.has("active_account_id")) cfg.put("active_account_id", "");
+            cfg.put("default_relay", enabled);
+            com.agy.zr.ui.ZragyLoginDialog.writeAtomic0600(cfgFile, cfg.toString(2));
+        } catch (Throwable ignored) {
+        }
+        return getZragyState(token);
     }
 
     private static void writeFileAtomic(File target, String content) throws Exception {

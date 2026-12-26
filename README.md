@@ -5,7 +5,11 @@
 <h1 align="center">Antigravity ZR for Android</h1>
 
 <p align="center">
-  Unofficial standalone Android host for Google Antigravity, built from the official Linux ARM64 release with native live <strong>ZR Theme</strong> support and an 8-plugin ARM64 catalog.
+  <strong>English</strong> | <a href="README.id.md">Bahasa Indonesia</a>
+</p>
+
+<p align="center">
+  Unofficial standalone Android host for Google Antigravity, built from the official Linux ARM64 release with native live <strong>ZR Theme</strong> support, modular <strong>ZRagy</strong> Gemini Web login, and a 9-plugin ARM64 catalog.
 </p>
 
 <p align="center">
@@ -63,6 +67,7 @@ Because it connects directly to the official Google Antigravity engine using you
 ### Application ZR settings
 A separate **Application ZR** screen inside Settings holds the Android-specific options:
 
+- **ZRagy (Gemini Web)** panel (modular, shown automatically at the top when the `zragy` plugin is enabled): sign in to Gemini Web accounts via the built-in Android WebView (`ZragyLoginDialog`) or `cookies.txt` import, switch active accounts, view daily request counts and `429` cooldown status, and toggle **Auto-enable on new chats**
 - App language: Auto, English, Indonesian, Spanish, Russian, Arabic, Simplified Chinese, Traditional Chinese
 - Manual update check and OTA status
 - Backup and restore of conversations, skills, plugins, and project settings to `Download/`
@@ -84,7 +89,9 @@ The Go engine gets a `GOMEMLIMIT` based on the phone's RAM:
 When the app is in the background with no agent activity, the engine stops after the idle timeout you pick.
 
 ### Plugin marketplace
-The Marketplace includes a **Built for Antigravity ZR** shelf with eight native ARM64 plugins (**ZR Theme**, **ZR Ponytail**, **ZR GitHub**, **ZR Remotion**, **ZR Video 3D**, **ZR PeakCut**, **ZR Craft Anything**, and **ZR Office**). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
+The Marketplace includes a **Built for Antigravity ZR** shelf with nine native ARM64 plugins (**ZRagy**, **ZR Theme**, **ZR GitHub**, **ZR Ponytail**, **ZR Remotion**, **ZR Video 3D**, **ZR PeakCut**, **ZR Craft Anything**, and **ZR Office**). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
+
+When **[ZRagy](https://zamallrock.github.io/zragy/)** ([zamallrock/zragy](https://github.com/zamallrock/zragy)) is enabled, daily chat, Q&A, web search, and file discussions run on your separate Gemini Web quota at `0` Antigravity tokens through a clean-room Pure Rust (`std`-only) hook, keeping each conversation bound 1-to-1 and synced two-way with local coding (`@local` Auto-Handoff).
 
 When **ZR Ponytail** is enabled, a compact 1-line **ZR Ponytail Band** appears above the chat composer showing the active mode (`LITE`, `FULL`, `ULTRA`, `OFF`), live token usage from `transcript.jsonl`, turn count, reuse ratio, and quick shortcuts (`Review`, `Audit`, `Debt`, `Help`, `Hide`). When the plugin is not installed or disabled, the Band stays unmounted (only lightweight event listeners remain registered).
 
@@ -102,7 +109,10 @@ At startup the app only asks for notification permission (Android 13+). Backup a
 
 Conversations started without a project folder run inside `files/` and are saved under `files/.gemini/antigravity-app/brain/`.
 
-## Building
+<details>
+<summary><strong>Developer Reference: Building from Source, GitHub Actions & Project Layout</strong></summary>
+
+### Building
 
 `build.sh` runs on Android (Termux-style shell) or Linux. This repository does not store upstream binaries. Place them under `vendor/` and `core/` first (see `.github/workflows/auto-release.yml` for the exact download steps).
 
@@ -113,16 +123,16 @@ Conversations started without a project folder run inside `files/` and are saved
 bash build.sh
 
 # Build a specific version
-bash build.sh --version 2.41.1
 bash build.sh --version 2.42.0
+bash build.sh --version 2.43.0
 
-# Build a revision of the same upstream version (versionCode 2420003)
-bash build.sh --version 2.42.0-zr3
+# Build a revision of the same upstream version (versionCode 2430001)
+bash build.sh --version 2.43.0-zr1
 ```
 
 `build.sh` writes the signed APK (`v2+v3`) to `dist/`. During the build, `patches/patch_runner.py` resolves Go function bounds dynamically from `pclntab` (no fixed offsets) and aborts if any patch fails verification.
 
-### Automatic releases (GitHub Actions)
+#### Automatic releases (GitHub Actions)
 
 `.github/workflows/auto-release.yml` runs daily at `04:00 UTC`, or whenever you start it manually from the **Actions** tab:
 
@@ -131,29 +141,34 @@ bash build.sh --version 2.42.0-zr3
 3. Downloads upstream Antigravity, Termux bootstrap, Android-compatible `glibc`, and CA certificates.
 4. Builds, signs with the keystore stored in encrypted GitHub Actions secrets (`ZR_KEYSTORE_B64`, `ZR_KEY_ALIAS`, `ZR_KEY_PASS`), and publishes a new release.
 
-## Project layout
+### Project layout
 
 | Path | Purpose |
 | :--- | :--- |
 | `app/src/main/java/com/agy/zr/backup/` | Selective backup and restore (`Download/`) |
-| `app/src/main/java/com/agy/zr/bridge/` | JavaScript bridge, theme asset routing, and atomic Marketplace installer |
+| `app/src/main/java/com/agy/zr/bridge/` | JavaScript bridge, theme asset routing, ZRagy account helpers, and atomic Marketplace installer |
 | `app/src/main/java/com/agy/zr/core/` | Engine supervisor, foreground service, power & RAM limits |
 | `app/src/main/java/com/agy/zr/runtime/` | Asset verification, Bionic bootstrap unpacker, sandbox paths |
-| `app/src/main/java/com/agy/zr/ui/` | WebView host, splash overlay, local asset server |
+| `app/src/main/java/com/agy/zr/ui/` | WebView host, splash overlay, local asset server, and modular `ZragyLoginDialog` |
 | `app/src/main/java/com/agy/zr/update/` | GitHub Releases OTA checker and APK installer provider |
 | `app/src/main/res/` | Adaptive launcher icons, splash logo, notification icon |
-| `web/zr/` | Injected `bridge.js`, `zr_settings.js`, `zr_band.js` (Ponytail Band), and `zr_robot.js` (Live ZR Theme host) |
+| `web/zr/` | Injected `bridge.js`, `zr_settings.js` (7-language Application ZR & ZRagy panel), `zr_band.js` (Ponytail Band), and `zr_robot.js` (Live ZR Theme host) |
 | `patches/` | Fail-closed AOT binary patcher for `language_server` |
 | `env/` | Termux bootstrap prefix rewriter (`com.termux` -> `com.agy.zr`) |
 | `config/app.env` | App metadata, package ID, port, and catalog URL |
 | `.github/workflows/` | Automated daily build and release workflow |
 
-## Credits
+</details>
+
+<details>
+<summary><strong>Credits</strong></summary>
 
 - [Google Antigravity](https://antigravity.google): official Linux ARM64 `language_server` and Web UI.
 - [werdio325-png/antigravity-android](https://github.com/werdio325-png/antigravity-android) (Apache-2.0) and [Yhoanes/antigravity-android](https://github.com/Yhoanes/antigravity-android): inspiration for the native non-root Android ARM64 porting approach without PRoot or QEMU.
 - [Termux](https://github.com/termux/termux-packages) and [termux-glibc](https://packages.termux.dev/apt/termux-glibc/): Bionic userspace bootstrap and Android-compatible glibc libraries.
 - [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail): inspiration for the optional ZR Ponytail Band above the chat input.
+
+</details>
 
 ## License
 

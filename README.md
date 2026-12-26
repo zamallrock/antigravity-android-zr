@@ -17,7 +17,6 @@
   <img src="https://img.shields.io/badge/Android-7.0%2B%20ARM64-22D3EE" alt="Android 7.0+ ARM64">
   <img src="https://img.shields.io/badge/root-not%20required-64748B" alt="No root required">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-FBBF24" alt="Apache 2.0 License"></a>
-  <a href="https://x.com/zamallrock"><img src="https://img.shields.io/badge/X-%40zamallrock-000000?logo=x&logoColor=white" alt="X @zamallrock"></a>
 </p>
 
 ---

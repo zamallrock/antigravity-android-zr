@@ -493,6 +493,9 @@ public final class MainActivity extends Activity implements CoreState.Listener {
                     mainHandler.post(() -> {
                         Toast.makeText(MainActivity.this, "ZRagy cookies diimpor: " + label, Toast.LENGTH_LONG).show();
                         pushZragyStateToWeb(state);
+                        ZragyLoginDialog.triggerBackgroundSync(
+                                MainActivity.this,
+                                () -> pushZragyStateToWeb(bridge.getZragyState(bridge.authToken())));
                     });
                 } catch (Throwable t) {
                     mainHandler.post(() -> Toast.makeText(MainActivity.this,

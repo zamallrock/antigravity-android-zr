@@ -122,8 +122,8 @@ bash build.sh
 # Build versi tertentu
 bash build.sh --version 2.43.1
 
-# Build revisi dari versi upstream yang sama (versionCode 2430104)
-bash build.sh --version 2.43.1-zr4
+# Build revisi dari versi upstream yang sama (versionCode 2430105)
+bash build.sh --version 2.43.1-zr5
 ```
 
 `build.sh` menulis APK bertanda tangan (`v2+v3`) ke `dist/`. Selama build, `patches/patch_runner.py` mencari batas fungsi Go secara dinamis dari `pclntab` (tanpa offset tetap) dan membatalkan build jika ada patch yang gagal verifikasi.

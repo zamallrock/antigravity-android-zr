@@ -34,7 +34,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
-import java.net.URI;
+import android.util.Log;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
@@ -145,49 +145,140 @@ public final class ZragyLoginDialog {
     private static final java.util.regex.Pattern AUTH_COOKIE_PAT =
             java.util.regex.Pattern.compile("(^|;\\s*)(__Secure-1PSID|SID)=");
 
+    private static String extractHttpsHost(String rawUrl) {
+        if (rawUrl == null) return null;
+        String trimmed = rawUrl.trim();
+        if (trimmed.isEmpty()) return null;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c < 0x20 || c == 0x7f) return null;
+        }
+        if (!trimmed.regionMatches(true, 0, "https://", 0, 8)) return null;
+        int end = trimmed.length();
+        for (int i = 8; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c == '/' || c == '?' || c == '#') {
+                end = i;
+                break;
+            }
+        }
+        String authority = trimmed.substring(8, end);
+        if (authority.isEmpty()) return null;
+        for (int i = 0; i < authority.length(); i++) {
+            char c = authority.charAt(i);
+            if (c == '@' || c == '\\' || c <= 0x20 || c == 0x7f || c == '[' || c == ']') {
+                return null;
+            }
+        }
+        int colon = authority.indexOf(':');
+        String hostPart;
+        if (colon >= 0) {
+            if (authority.indexOf(':', colon + 1) >= 0) return null;
+            hostPart = authority.substring(0, colon);
+            String portStr = authority.substring(colon + 1);
+            if (portStr.isEmpty() || portStr.length() > 5) return null;
+            int port = 0;
+            for (int i = 0; i < portStr.length(); i++) {
+                char c = portStr.charAt(i);
+                if (c < '0' || c > '9') return null;
+                port = port * 10 + (c - '0');
+            }
+            if (port < 1 || port > 65535) return null;
+        } else {
+            hostPart = authority;
+        }
+        String lower = hostPart.toLowerCase(Locale.US);
+        if (lower.isEmpty() || lower.length() > 253) return null;
+        String check = lower.endsWith(".") ? lower.substring(0, lower.length() - 1) : lower;
+        if (check.isEmpty() || check.startsWith(".") || check.contains("..")) return null;
+        int labelStart = 0;
+        for (int i = 0; i <= check.length(); i++) {
+            if (i == check.length() || check.charAt(i) == '.') {
+                int labelLen = i - labelStart;
+                if (labelLen <= 0 || labelLen > 63) return null;
+                char first = check.charAt(labelStart);
+                char last = check.charAt(i - 1);
+                if (first == '-' || last == '-') return null;
+                labelStart = i + 1;
+            } else {
+                char c = check.charAt(i);
+                boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+                if (!ok) return null;
+            }
+        }
+        return lower;
+    }
+
     public static boolean isAllowedLoginUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
-        try {
-            URI uri = new URI(rawUrl.trim());
-            String scheme = uri.getScheme();
-            if (scheme == null || !"https".equalsIgnoreCase(scheme)) return false;
-            String userInfo = uri.getUserInfo();
-            if (userInfo != null && !userInfo.isEmpty()) return false;
-            String host = uri.getHost();
-            if (host == null || host.isEmpty()) return false;
-            String lower = host.toLowerCase(Locale.US);
-            if (lower.startsWith("[") && lower.endsWith("]")) {
-                lower = lower.substring(1, lower.length() - 1);
-            }
-            if (lower.contains(":")) {
-                return false;
-            }
-            return "accounts.google.com".equals(lower)
-                    || "myaccount.google.com".equals(lower)
-                    || "gemini.google.com".equals(lower)
-                    || "ogs.google.com".equals(lower)
-                    || "consent.google.com".equals(lower)
-                    || "gds.google.com".equals(lower)
-                    || "www.google.com".equals(lower)
-                    || "google.com".equals(lower)
-                    || "accounts.youtube.com".equals(lower)
-                    || "consent.youtube.com".equals(lower)
-                    || lower.endsWith(".gstatic.com");
-        } catch (Throwable t) {
+        String host = extractHttpsHost(rawUrl);
+        if (host == null) return false;
+        String check = host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
+        if (check.isEmpty() || check.indexOf('.') < 0) return false;
+        if ("localhost".equals(check)
+                || check.endsWith(".localhost")
+                || check.endsWith(".local")
+                || check.endsWith(".internal")
+                || check.endsWith(".home.arpa")) {
             return false;
         }
+        String tld = check.substring(check.lastIndexOf('.') + 1);
+        if (tld.isEmpty() || (tld.charAt(0) >= '0' && tld.charAt(0) <= '9')) {
+            return false;
+        }
+        return true;
     }
 
     public static boolean isGeminiAppUrl(String rawUrl) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
-        try {
-            URI uri = new URI(rawUrl.trim());
-            return "https".equalsIgnoreCase(uri.getScheme())
-                    && "gemini.google.com".equalsIgnoreCase(uri.getHost())
-                    && (uri.getUserInfo() == null || uri.getUserInfo().isEmpty());
-        } catch (Throwable t) {
-            return false;
+        return "gemini.google.com".equals(extractHttpsHost(rawUrl));
+    }
+
+    private static String redactUrlForLog(String rawUrl) {
+        if (rawUrl == null) return "<null>";
+        String trimmed = rawUrl.trim();
+        if (trimmed.isEmpty()) return "<empty>";
+        int schemeSep = trimmed.indexOf("://");
+        if (schemeSep < 0) {
+            int colon = trimmed.indexOf(':');
+            if (colon > 0 && colon <= 24) {
+                return trimmed.substring(0, colon).toLowerCase(Locale.US) + ":<redacted>";
+            }
+            return "<redacted>";
         }
+        String scheme = trimmed.substring(0, schemeSep).toLowerCase(Locale.US);
+        int authStart = schemeSep + 3;
+        int authEnd = trimmed.length();
+        for (int i = authStart; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (c == '/' || c == '?' || c == '#') {
+                authEnd = i;
+                break;
+            }
+        }
+        String authority = trimmed.substring(authStart, authEnd);
+        int at = authority.lastIndexOf('@');
+        if (at >= 0) {
+            authority = "<redacted>@" + authority.substring(at + 1);
+        }
+        if (authority.length() > 128) {
+            authority = authority.substring(0, 128) + "...";
+        }
+        return scheme + "://" + authority;
+    }
+
+    public static boolean shouldBlockNavigation(String rawUrl, boolean isMainFrame) {
+        if (!isMainFrame && rawUrl != null) {
+            String trimmed = rawUrl.trim();
+            if ("about:blank".equalsIgnoreCase(trimmed) || "about:srcdoc".equalsIgnoreCase(trimmed)) {
+                return false;
+            }
+        }
+        if (isAllowedLoginUrl(rawUrl)) return false;
+        try {
+            Log.w("ZragyLoginDialog", "Blocked " + (isMainFrame ? "main" : "sub")
+                    + " navigation: " + redactUrlForLog(rawUrl));
+        } catch (Throwable ignored) {
+        }
+        return true;
     }
 
     @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
@@ -327,18 +418,36 @@ public final class ZragyLoginDialog {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     String target = (request != null && request.getUrl() != null) ? request.getUrl().toString() : null;
-                    return !isAllowedLoginUrl(target);
+                    boolean isMainFrame = request == null || request.isForMainFrame();
+                    return shouldBlockNavigation(target, isMainFrame);
                 }
 
                 @Override
                 @SuppressWarnings("deprecation")
                 public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                    return !isAllowedLoginUrl(url);
+                    return shouldBlockNavigation(url, true);
                 }
 
                 @Override
                 public void onPageFinished(WebView view, String url) {
                     progress.setVisibility(View.GONE);
+                    tryCaptureSession(view, url);
+                }
+
+                @Override
+                public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                    super.doUpdateVisitedHistory(view, url, isReload);
+                    if (!captured[0] && isGeminiAppUrl(url)) {
+                        view.postDelayed(() -> {
+                            if (!captured[0] && !activity.isFinishing() && !activity.isDestroyed() && dialog.isShowing()) {
+                                String current = view.getUrl();
+                                tryCaptureSession(view, current != null ? current : url);
+                            }
+                        }, 800L);
+                    }
+                }
+
+                private void tryCaptureSession(WebView view, String url) {
                     if (captured[0] || url == null) return;
                     if (isGeminiAppUrl(url)) {
                         String cookie = cm.getCookie(GEMINI_URL);
@@ -459,9 +568,8 @@ public final class ZragyLoginDialog {
         }
     }
 
-    private static void triggerBackgroundSync(final Context ctx, final Runnable onDone) {
+    public static void triggerBackgroundSync(final Context ctx, final Runnable onDone) {
         final Context appCtx = ctx.getApplicationContext();
-        final java.lang.ref.WeakReference<Runnable> doneRef = new java.lang.ref.WeakReference<>(onDone);
         final File zragyBin = new File(appCtx.getFilesDir(), ".gemini/config/plugins/zragy/bin/zragy");
         if (isSymlink(zragyBin) || !zragyBin.isFile() || !zragyBin.canExecute()) return;
         new Thread(() -> {
@@ -495,8 +603,9 @@ public final class ZragyLoginDialog {
                     }
                     try { p.exitValue(); } catch (IllegalThreadStateException e) { p.destroy(); }
                 }
-                Runnable cb = doneRef.get();
-                if (cb != null) cb.run();
+                if (onDone != null) {
+                    try { onDone.run(); } catch (Throwable ignored) {}
+                }
             } catch (Throwable ignored) {
                 if (p != null) {
                     try { p.destroy(); } catch (Throwable ignored2) {}

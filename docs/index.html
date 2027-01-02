@@ -26,7 +26,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "name": "Antigravity ZR",
-    "softwareVersion": "2.43.1-zr5",
+    "softwareVersion": "2.43.1-zr6",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Android 7.0+ (ARM64)",
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
@@ -1443,7 +1443,7 @@
       <a class="brand" href="#main-content" aria-label="Antigravity ZR home">
         <img src="images/app-icon.png" width="32" height="32" alt="">
         <span class="brand-name">Antigravity ZR</span>
-        <span id="nav-ver" class="ver-tag">v2.43.1-zr5</span>
+        <span id="nav-ver" class="ver-tag">v2.43.1-zr6</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary">
@@ -1482,7 +1482,7 @@
           <p class="hero-lead" data-en="Antigravity ZR is an unofficial standalone Android host built from the official Linux ARM64 release. It runs language_server and the Web UI 100% on-device on Android 7.0+ ARM64 with no PC host, cloud sandbox, PRoot, QEMU, or root. Its package ID is com.agy.zr, so it installs alongside other builds without conflict." data-id="Antigravity ZR adalah host Android mandiri tidak resmi yang dibangun dari rilis resmi Linux ARM64. Aplikasi ini menjalankan language_server dan Web UI 100% on-device di Android 7.0+ ARM64 tanpa PC host, cloud sandbox, PRoot, QEMU, atau root. Package ID-nya adalah com.agy.zr, sehingga bisa dipasang berdampingan dengan build lain.">Antigravity ZR is an unofficial standalone Android host built from the official Linux ARM64 release. It runs language_server and the Web UI 100% on-device on Android 7.0+ ARM64 with no PC host, cloud sandbox, PRoot, QEMU, or root. Its package ID is com.agy.zr, so it installs alongside other builds without conflict.</p>
 
           <div class="cta-row">
-            <a id="hero-download-btn" class="btn btn-primary" href="https://github.com/zamallrock/antigravity-android-zr/releases/latest" target="_blank" rel="noopener" data-en="Download APK v2.43.1-zr5" data-id="Unduh APK v2.43.1-zr5">Download APK v2.43.1-zr5</a>
+            <a id="hero-download-btn" class="btn btn-primary" href="https://github.com/zamallrock/antigravity-android-zr/releases/latest" target="_blank" rel="noopener" data-en="Download APK v2.43.1-zr6" data-id="Unduh APK v2.43.1-zr6">Download APK v2.43.1-zr6</a>
             <a class="btn btn-secondary" href="#install" data-en="Install Guide" data-id="Panduan Instal">Install Guide</a>
           </div>
 
@@ -1539,7 +1539,7 @@
 
             <div id="release-status" class="release-box" aria-live="polite">
               <p id="release-meta" class="release-meta" data-en="Checking latest GitHub Release..." data-id="Memeriksa rilis GitHub terbaru...">Checking latest GitHub Release...</p>
-              <p id="release-note" class="release-note" data-en="Verified fallback: v2.43.1-zr5 (147.1 MB, Apache 2.0)" data-id="Fallback terverifikasi: v2.43.1-zr5 (147.1 MB, Apache 2.0)">Verified fallback: v2.43.1-zr5 (147.1 MB, Apache 2.0)</p>
+              <p id="release-note" class="release-note" data-en="Verified fallback: v2.43.1-zr6 (147.1 MB, Apache 2.0)" data-id="Fallback terverifikasi: v2.43.1-zr6 (147.1 MB, Apache 2.0)">Verified fallback: v2.43.1-zr6 (147.1 MB, Apache 2.0)</p>
               <div class="release-links">
                 <a id="release-apk-link" class="btn btn-primary" href="https://github.com/zamallrock/antigravity-android-zr/releases/latest" target="_blank" rel="noopener" data-en="Open Releases" data-id="Buka Releases">Open Releases</a>
                 <a id="release-sums-link" class="btn btn-secondary" href="https://github.com/zamallrock/antigravity-android-zr/releases/latest" target="_blank" rel="noopener" data-en="View SHA256SUMS.txt" data-id="Lihat SHA256SUMS.txt">View SHA256SUMS.txt</a>
@@ -1902,7 +1902,7 @@ bash build.sh
 bash build.sh --version 2.43.1
 
 # Build a revision of the same upstream version
-bash build.sh --version 2.43.1-zr5</pre>
+bash build.sh --version 2.43.1-zr6</pre>
               <button id="copy-build-btn" class="copy-btn" type="button" data-copy-target="build-cmd" data-en="Copy" data-id="Salin">Copy</button>
             </div>
             <p id="copy-status" class="copy-status" aria-live="polite"></p>
@@ -1945,7 +1945,7 @@ bash build.sh --version 2.43.1-zr5</pre>
   <script>
     (function () {
       var currentLang = "en";
-      var releaseState = { mode: "loading", tag: "v2.43.1-zr5", sizeMb: "147.1", date: "", apkUrl: "", sumsUrl: "" };
+      var releaseState = { mode: "loading", tag: "v2.43.1-zr6", sizeMb: "147.1", date: "", apkUrl: "", sumsUrl: "" };
 
       var langBtns = document.querySelectorAll(".lang-btn");
       var menuBtn = document.getElementById("menu-btn");
@@ -2242,8 +2242,8 @@ bash build.sh --version 2.43.1-zr5</pre>
         if (releaseState.mode === "loading") {
           releaseMeta.textContent = isId ? "Memeriksa rilis GitHub terbaru..." : "Checking latest GitHub Release...";
           releaseNote.textContent = isId
-            ? "Fallback terverifikasi: v2.43.1-zr5 (147.1 MB, Apache 2.0)"
-            : "Verified fallback: v2.43.1-zr5 (147.1 MB, Apache 2.0)";
+            ? "Fallback terverifikasi: v2.43.1-zr6 (147.1 MB, Apache 2.0)"
+            : "Verified fallback: v2.43.1-zr6 (147.1 MB, Apache 2.0)";
         } else if (releaseState.mode === "loaded") {
           releaseMeta.textContent = "";
           releaseMeta.appendChild(document.createTextNode(
@@ -2270,8 +2270,8 @@ bash build.sh --version 2.43.1-zr5</pre>
           }
         } else {
           releaseMeta.textContent = isId
-            ? "Tidak dapat menjangkau GitHub API. Menampilkan rilis terverifikasi v2.43.1-zr5 (147.1 MB)."
-            : "Could not reach GitHub API. Showing verified release v2.43.1-zr5 (147.1 MB).";
+            ? "Tidak dapat menjangkau GitHub API. Menampilkan rilis terverifikasi v2.43.1-zr6 (147.1 MB)."
+            : "Could not reach GitHub API. Showing verified release v2.43.1-zr6 (147.1 MB).";
           releaseNote.textContent = isId
             ? "Buka Releases untuk memastikan versi APK terbaru."
             : "Open Releases directly to confirm the newest APK.";

@@ -122,8 +122,8 @@ bash build.sh
 # Build a specific version
 bash build.sh --version 2.43.1
 
-# Build a revision of the same upstream version (versionCode 2430105)
-bash build.sh --version 2.43.1-zr5
+# Build a revision of the same upstream version (versionCode 2430106)
+bash build.sh --version 2.43.1-zr6
 ```
 
 `build.sh` writes the signed APK (`v2+v3`) to `dist/`. During the build, `patches/patch_runner.py` resolves Go function bounds dynamically from `pclntab` (no fixed offsets) and aborts if any patch fails verification.

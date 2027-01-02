@@ -1019,7 +1019,10 @@
         '#zr-update-banner button:hover{opacity:0.88;}' +
         '#zr-update-banner button:active{transform:scale(0.97);}' +
         ':is(button,a,[role="button"],[role="switch"],select,input,textarea):focus-visible{outline:2px solid #0284C7;outline-offset:2px;}' +
-        ':is(html.dark,[data-theme="dark"]) :is(button,a,[role="button"],[role="switch"],select,input,textarea):focus-visible{outline-color:#38BDF8;}';
+        ':is(html.dark,[data-theme="dark"]) :is(button,a,[role="button"],[role="switch"],select,input,textarea):focus-visible{outline-color:#38BDF8;}' +
+        '[data-testid="mobile-layout"] [data-media-drop-scope] > [data-sidebar-scroll-container="true"]{isolation:isolate;z-index:0;}' +
+        '[data-testid="mobile-layout"] [data-media-drop-scope] > div:has(.surface-composer){position:relative;z-index:20;}' +
+        '[role="listbox"][data-mention-menu]{z-index:35 !important;}';
       (document.head || document.documentElement).appendChild(st);
     }
 

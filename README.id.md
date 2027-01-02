@@ -9,11 +9,12 @@
 </p>
 
 <p align="center">
-  Host Android mandiri tidak resmi untuk Google Antigravity, dibangun dari rilis resmi Linux ARM64 dengan dukungan native live <strong>ZR Theme</strong>, login Gemini Web modular <strong>ZRagy</strong>, dan katalog 7 plugin ARM64.
+  Host Android mandiri tidak resmi untuk Google Antigravity, dibangun dari rilis resmi Linux ARM64 dengan dukungan native live <strong>ZR Theme</strong>, login Gemini Web modular <strong>ZRagy</strong>, dan katalog plugin native ARM64.
 </p>
 
 <p align="center">
   <a href="https://github.com/zamallrock/antigravity-android-zr/releases/latest"><img src="https://img.shields.io/github/v/release/zamallrock/antigravity-android-zr?label=release&color=8B5CF6" alt="Rilis terbaru"></a>
+  <a href="https://github.com/zamallrock/antigravity-android-zr-plugins"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fzamallrock%2Fantigravity-android-zr-plugins%2Fmain%2Fcatalog.json&amp;query=%24.search.customizations.length&amp;label=plugins&amp;color=9635DA" alt="Plugin ARM64"></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B%20ARM64-22D3EE" alt="Android 7.0+ ARM64">
   <img src="https://img.shields.io/badge/root-not%20required-64748B" alt="Tanpa root">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-FBBF24" alt="Lisensi Apache 2.0"></a>
@@ -88,7 +89,7 @@ Engine Go mendapat batas `GOMEMLIMIT` berdasarkan RAM perangkat:
 Saat aplikasi berada di latar belakang tanpa aktivitas agent, engine berhenti otomatis sesuai durasi idle yang Anda pilih.
 
 ### Marketplace plugin
-Marketplace menyediakan rak **Built for Antigravity ZR** berisi tujuh plugin native ARM64 (ZRagy, ZR Prime, ZR Theme, ZR GitHub, ZR Remotion, ZR Craft Anything, dan ZR Office). Katalognya dikelola di [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
+Marketplace menyediakan rak **Built for Antigravity ZR** berisi plugin native ARM64. Daftar plugin lengkap dan katalog terbarunya dikelola di [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
 
 Saat **[ZRagy](https://zamallrock.github.io/zragy/)** ([zamallrock/zragy](https://github.com/zamallrock/zragy)) aktif, obrolan harian, tanya jawab, pencarian web, dan diskusi file berjalan memakai kuota Gemini Web terpisah dengan `0` token Antigravity lewat hook Pure Rust (`std`-only) *clean-room*, sambil menjaga setiap percakapan terhubung 1-ke-1 dan tersinkron dua arah dengan coding lokal (`@local` Auto-Handoff).
 

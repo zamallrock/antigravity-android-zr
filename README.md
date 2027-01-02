@@ -9,11 +9,12 @@
 </p>
 
 <p align="center">
-  Unofficial standalone Android host for Google Antigravity, built from the official Linux ARM64 release with native live <strong>ZR Theme</strong> support, modular <strong>ZRagy</strong> Gemini Web login, and a 7-plugin ARM64 catalog.
+  Unofficial standalone Android host for Google Antigravity, built from the official Linux ARM64 release with native live <strong>ZR Theme</strong> support, modular <strong>ZRagy</strong> Gemini Web login, and a native ARM64 plugin catalog.
 </p>
 
 <p align="center">
   <a href="https://github.com/zamallrock/antigravity-android-zr/releases/latest"><img src="https://img.shields.io/github/v/release/zamallrock/antigravity-android-zr?label=release&color=8B5CF6" alt="Latest release"></a>
+  <a href="https://github.com/zamallrock/antigravity-android-zr-plugins"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fzamallrock%2Fantigravity-android-zr-plugins%2Fmain%2Fcatalog.json&amp;query=%24.search.customizations.length&amp;label=plugins&amp;color=9635DA" alt="ARM64 plugins"></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B%20ARM64-22D3EE" alt="Android 7.0+ ARM64">
   <img src="https://img.shields.io/badge/root-not%20required-64748B" alt="No root required">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-FBBF24" alt="Apache 2.0 License"></a>
@@ -88,7 +89,7 @@ The Go engine gets a `GOMEMLIMIT` based on the phone's RAM:
 When the app is in the background with no agent activity, the engine stops after the idle timeout you pick.
 
 ### Plugin marketplace
-The Marketplace includes a **Built for Antigravity ZR** shelf with seven native ARM64 plugins (ZRagy, ZR Prime, ZR Theme, ZR GitHub, ZR Remotion, ZR Craft Anything, and ZR Office). The catalog lives in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
+The Marketplace includes a **Built for Antigravity ZR** shelf of native ARM64 plugins. Browse the live catalog and included plugins in [antigravity-android-zr-plugins](https://github.com/zamallrock/antigravity-android-zr-plugins).
 
 When **[ZRagy](https://zamallrock.github.io/zragy/)** ([zamallrock/zragy](https://github.com/zamallrock/zragy)) is enabled, daily chat, Q&A, web search, and file discussions run on your separate Gemini Web quota at `0` Antigravity tokens through a clean-room Pure Rust (`std`-only) hook, keeping each conversation bound 1-to-1 and synced two-way with local coding (`@local` Auto-Handoff).
 

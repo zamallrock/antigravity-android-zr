@@ -297,7 +297,7 @@
       '  width: 100%;',
       '  max-width: 680px;',
       '  height: auto;',
-      '  transform: translateY(12%);',
+      '  transform: translateY(0%);',
       '  display: block;',
       '  opacity: 0.72;',
       '}',

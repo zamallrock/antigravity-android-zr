@@ -14,7 +14,10 @@
   var idleTimer = 0;
   var domObserver = null;
   var obsQueued = false;
+  var obsFastTimer = 0;
   var obsDebounceTimer = 0;
+  var stableViewportW = 0;
+  var stableViewportH = 0;
   var lastState = null;
   var lastStateAtMs = 0;
 
@@ -145,39 +148,39 @@
 
   function hasActiveChatView() {
     var chatWp = document.querySelector('[data-plugin-theme-wallpaper="chat"]');
-    if (chatWp && chatWp.parentNode && isElementVisible(chatWp.parentNode, 180, 200)) return true;
+    if (chatWp && chatWp.parentNode && isElementVisible(chatWp.parentNode, 180, 80)) return true;
     var backHdr = document.querySelector('[data-testid="mobile-back-stack-header"]');
     if (backHdr && isElementVisible(backHdr, 80, 18)) return true;
     var convView = document.querySelector('[data-testid="conversation-view"]');
-    if (convView && isElementVisible(convView, 180, 200)) return true;
+    if (convView && isElementVisible(convView, 180, 80)) return true;
     return false;
   }
 
   function findMobileHomeHost() {
     if (hasActiveChatView() || hasNativeHomeWallpaper()) return null;
-    // Exact Antigravity Mobile Home (eke): <div data-media-drop-scope> inside [data-testid="mobile-layout"]
+    // Exact Antigravity Mobile Home: <div data-media-drop-scope> inside [data-testid="mobile-layout"]
+    var mLayout = document.querySelector('[data-testid="mobile-layout"]');
     var scrollEl = document.querySelector('[data-testid="mobile-layout"] [data-sidebar-scroll-container="true"]');
-    if (scrollEl && isElementVisible(scrollEl, 140, 120)) {
+    if (scrollEl && isElementVisible(scrollEl, 140, 60)) {
       var dropHost = scrollEl.closest ? scrollEl.closest('[data-media-drop-scope]') : null;
-      if (dropHost && !dropHost.querySelector('[data-testid="conversation-view"]') && isElementVisible(dropHost, 160, 180)) {
+      if (dropHost && !dropHost.querySelector('[data-testid="conversation-view"]') && isElementVisible(dropHost, 160, 60)) {
         return dropHost;
       }
-      return scrollEl;
+      if (mLayout && isElementVisible(mLayout, 160, 60)) return mLayout;
     }
     var concierge = document.querySelector('[data-testid="mobile-home-concierge"]');
     if (concierge && isElementVisible(concierge, 60, 16)) {
       var cHost = concierge.closest ? concierge.closest('[data-media-drop-scope]') : null;
-      if (cHost && isElementVisible(cHost, 160, 180)) return cHost;
+      if (cHost && isElementVisible(cHost, 160, 60)) return cHost;
+      if (mLayout && isElementVisible(mLayout, 160, 60)) return mLayout;
     }
     var sidebar = document.querySelector('[data-testid="conversation-list-sidebar"]');
     if (sidebar && isElementVisible(sidebar, 120, 1)) {
       var sHost = sidebar.closest ? sidebar.closest('[data-media-drop-scope]') : null;
-      if (sHost && !sHost.querySelector('[data-testid="conversation-view"]') && isElementVisible(sHost, 160, 180)) {
+      if (sHost && !sHost.querySelector('[data-testid="conversation-view"]') && isElementVisible(sHost, 160, 60)) {
         return sHost;
       }
-      var mLayout = document.querySelector('[data-testid="mobile-layout"]');
-      if (mLayout && isElementVisible(mLayout, 160, 180)) return mLayout;
-      return document.body;
+      if (mLayout && isElementVisible(mLayout, 160, 60)) return mLayout;
     }
     var greet = document.querySelector('[data-testid="home-greeting"]');
     if (greet && isElementVisible(greet, 80, 20)) {
@@ -196,14 +199,14 @@
 
   function findChatContext() {
     var chatWp = document.querySelector('[data-plugin-theme-wallpaper="chat"]');
-    if (chatWp && chatWp.parentNode && isElementVisible(chatWp.parentNode, 180, 200)) {
+    if (chatWp && chatWp.parentNode && isElementVisible(chatWp.parentNode, 180, 80)) {
       return { host: chatWp.parentNode, chatWp: chatWp, mode: 'sibling' };
     }
     // Never mount Chat desk robot over Home screen (Desktop OR Mobile sidebar landing)!
     if (isOnHomeScreen()) return null;
 
     var convView = document.querySelector('[data-testid="conversation-view"]');
-    if (convView && isElementVisible(convView, 180, 200)) {
+    if (convView && isElementVisible(convView, 180, 80)) {
       return { host: convView, chatWp: chatWp, mode: 'firstChild' };
     }
     var backHdr = document.querySelector('[data-testid="mobile-back-stack-header"]');
@@ -267,7 +270,25 @@
     document.removeEventListener('keydown', onComposerActivity, true);
   }
 
+  function updateStableViewportHeight() {
+    var w = Math.round(window.innerWidth || (document.documentElement && document.documentElement.clientWidth) || 0);
+    var h = Math.round(window.innerHeight || (document.documentElement && document.documentElement.clientHeight) || 0);
+    if (w <= 0 || h <= 0) return;
+    if (stableViewportW === 0 || Math.abs(w - stableViewportW) > 16) {
+      stableViewportW = w;
+      stableViewportH = h;
+    } else if (h > stableViewportH) {
+      stableViewportH = h;
+    }
+    try {
+      if (document.documentElement && document.documentElement.style) {
+        document.documentElement.style.setProperty('--zr-full-vh', stableViewportH + 'px');
+      }
+    } catch (_) {}
+  }
+
   function ensureStyle() {
+    updateStableViewportHeight();
     if (document.getElementById(STYLE_ID) || !document.head) return;
     var st = document.createElement('style');
     st.id = STYLE_ID;
@@ -282,9 +303,7 @@
       '  z-index: -10;',
       '  pointer-events: none;',
       '  overflow: hidden;',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: center;',
+      '  display: block;',
       '  user-select: none;',
       '  -webkit-user-select: none;',
       '  animation: zr-soft-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;',
@@ -294,21 +313,25 @@
       '  z-index: 0;',
       '}',
       '#' + HOME_BG_ID + ' img {',
+      '  position: absolute;',
+      '  top: calc(var(--zr-full-vh, 100vh) * 0.47);',
+      '  left: 50%;',
       '  width: 100%;',
       '  max-width: 680px;',
       '  height: auto;',
-      '  transform: translateY(0%);',
+      '  transform: translate(-50%, -50%);',
       '  display: block;',
       '  opacity: 0.72;',
+      '}',
+      '#' + HOME_BG_ID + '.zr-home-fixed img {',
+      '  top: calc(var(--zr-full-vh, 100vh) * 0.50);',
       '}',
       '#' + DOCK_ID + ' {',
       '  position: absolute;',
       '  inset: 0;',
       '  pointer-events: none;',
       '  overflow: hidden;',
-      '  display: flex;',
-      '  align-items: center;',
-      '  justify-content: center;',
+      '  display: block;',
       '  user-select: none;',
       '  -webkit-user-select: none;',
       '  opacity: 0;',
@@ -325,17 +348,23 @@
       '  #' + HOME_BG_ID + ', #' + DOCK_ID + '.zr-robot-ready { animation: none; }',
       '}',
       '#' + CANVAS_ID + ' {',
+      '  position: absolute;',
+      '  top: calc(var(--zr-full-vh, 100vh) * 0.46);',
+      '  left: 50%;',
       '  width: 100%;',
       '  max-width: 680px;',
       '  height: auto;',
       '  aspect-ratio: 4 / 3;',
       '  display: block;',
       '  pointer-events: none;',
-      '  transform: translateY(-2%);',
+      '  transform: translate(-50%, -50%);',
       '  opacity: 0.44;',
       '}',
+      '#' + DOCK_ID + '.zr-robot-fixed #' + CANVAS_ID + ' {',
+      '  top: calc(var(--zr-full-vh, 100vh) * 0.49);',
+      '}',
       '[data-media-drop-scope]:has(> #' + HOME_BG_ID + '),',
-      '[data-sidebar-scroll-container]:has(> #' + HOME_BG_ID + '),',
+      '[data-testid="mobile-layout"]:has(> #' + HOME_BG_ID + '),',
       '[data-testid="conversation-view"]:has(> #' + DOCK_ID + ') {',
       '  position: relative;',
       '  isolation: isolate;',
@@ -1102,6 +1131,8 @@
 
   function isRouteTransitionNeeded() {
     if (!lastState || !lastState.installed || !lastState.pluginEnabled) return false;
+    if (hasBlockingOverlay()) return false;
+    if (!lastState.robotEnabled && !isOnMobileHomeScreen()) return false;
     var dockAttached = !!(dockEl && dockEl.isConnected && dockEl.style.display !== 'none');
     var homeAttached = !!(homeBgEl && homeBgEl.isConnected);
     if (!dockAttached && !homeAttached) return true;
@@ -1111,12 +1142,13 @@
   function scheduleSyncFromDom() {
     if (document.hidden) return;
     if (isRouteTransitionNeeded()) {
-      if (obsQueued) return;
+      if (obsQueued || obsFastTimer) return;
       obsQueued = true;
-      Promise.resolve().then(function () {
+      obsFastTimer = setTimeout(function () {
+        obsFastTimer = 0;
         obsQueued = false;
         sync(false);
-      });
+      }, 32);
       return;
     }
     if (obsDebounceTimer) return;
@@ -1131,6 +1163,11 @@
       domObserver.disconnect();
       domObserver = null;
     }
+    if (obsFastTimer) {
+      clearTimeout(obsFastTimer);
+      obsFastTimer = 0;
+    }
+    obsQueued = false;
     if (obsDebounceTimer) {
       clearTimeout(obsDebounceTimer);
       obsDebounceTimer = 0;
@@ -1180,6 +1217,11 @@
   }
 
   function boot() {
+    updateStableViewportHeight();
+    window.addEventListener('resize', updateStableViewportHeight, { passive: true });
+    window.addEventListener('orientationchange', function () {
+      setTimeout(updateStableViewportHeight, 120);
+    }, { passive: true });
     sync(true);
     if (lastState && lastState.installed && lastState.pluginEnabled) {
       startDomObserver();

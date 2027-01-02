@@ -109,7 +109,7 @@
     }
   }
 
-  function isElementVisible(el, minW, minH) {
+  function isElementVisible(el, minW, minH, allowFadingOpacity) {
     if (!el || !el.isConnected || !el.getBoundingClientRect) return false;
     var cur = el;
     var depth = 0;
@@ -127,8 +127,18 @@
     if (r.right <= 8 || r.left >= vw - 8 || r.bottom <= 8 || r.top >= vh - 8) return false;
     try {
       var cs = window.getComputedStyle(el);
-      if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.05) {
+      if (!cs || cs.display === 'none' || cs.visibility === 'hidden') {
         return false;
+      }
+      var op = parseFloat(cs.opacity || '1');
+      if (op < 0.05) {
+        var isFadingIn = !!(
+          allowFadingOpacity && (
+            (el.classList && (el.classList.contains('animate-fade-in') || el.classList.contains('animate-in'))) ||
+            (cs.animationName && cs.animationName !== 'none')
+          )
+        );
+        if (!isFadingIn) return false;
       }
     } catch (_) {}
     return true;
@@ -177,7 +187,7 @@
       var scrollEl = scrollEls[i];
       if (!scrollEl || isInsideBottomSheet(scrollEl) || !isElementVisible(scrollEl, 140, 60)) continue;
       var dropHost = scrollEl.closest ? scrollEl.closest('[data-media-drop-scope]') : null;
-      if (dropHost && !isInsideBottomSheet(dropHost) && !dropHost.querySelector('[data-testid="conversation-view"]') && isElementVisible(dropHost, 160, 60)) {
+      if (dropHost && !isInsideBottomSheet(dropHost) && !dropHost.querySelector('[data-testid="conversation-view"]') && isElementVisible(dropHost, 160, 60, true)) {
         return dropHost;
       }
       if (mLayout && isElementVisible(mLayout, 160, 60)) return mLayout;
@@ -185,7 +195,7 @@
     var concierge = document.querySelector('[data-testid="mobile-home-concierge"]');
     if (concierge && !isInsideBottomSheet(concierge) && isElementVisible(concierge, 60, 16)) {
       var cHost = concierge.closest ? concierge.closest('[data-media-drop-scope]') : null;
-      if (cHost && !isInsideBottomSheet(cHost) && isElementVisible(cHost, 160, 60)) return cHost;
+      if (cHost && !isInsideBottomSheet(cHost) && isElementVisible(cHost, 160, 60, true)) return cHost;
       if (mLayout && isElementVisible(mLayout, 160, 60)) return mLayout;
     }
     var sidebars = document.querySelectorAll('[data-testid="conversation-list-sidebar"]');
@@ -193,7 +203,7 @@
       var sidebar = sidebars[j];
       if (!sidebar || isInsideBottomSheet(sidebar) || !isElementVisible(sidebar, 120, 1)) continue;
       var sHost = sidebar.closest ? sidebar.closest('[data-media-drop-scope]') : null;
-      if (sHost && !isInsideBottomSheet(sHost) && !sHost.querySelector('[data-testid="conversation-view"]') && isElementVisible(sHost, 160, 60)) {
+      if (sHost && !isInsideBottomSheet(sHost) && !sHost.querySelector('[data-testid="conversation-view"]') && isElementVisible(sHost, 160, 60, true)) {
         return sHost;
       }
       if (mLayout && isElementVisible(mLayout, 160, 60)) return mLayout;
@@ -368,6 +378,8 @@
       '}',
       '#' + HOME_BG_ID + '.zr-home-ready {',
       '  opacity: 1;',
+      '}',
+      '#' + HOME_BG_ID + '.zr-home-ready.zr-home-fade {',
       '  animation: zr-soft-in 120ms ease-out both;',
       '}',
       '#' + HOME_BG_ID + '.zr-home-fixed {',
@@ -407,7 +419,7 @@
       '  animation: zr-soft-in 120ms ease-out both;',
       '}',
       '@media (prefers-reduced-motion: reduce) {',
-      '  #' + HOME_BG_ID + '.zr-home-ready, #' + DOCK_ID + '.zr-robot-ready { animation: none; }',
+      '  #' + HOME_BG_ID + '.zr-home-fade, #' + DOCK_ID + '.zr-robot-ready { animation: none; }',
       '}',
       '#' + CANVAS_ID + ' {',
       '  position: absolute;',
@@ -1120,6 +1132,7 @@
     var seq = ++homeImgLoadSeq;
     homeImgReady = false;
     homeBgEl.classList.remove('zr-home-ready');
+    homeBgEl.classList.remove('zr-home-fade');
     im.decoding = 'async';
 
     var markHomeReady = function () {
@@ -1128,6 +1141,11 @@
       homeImgReady = true;
       im.decoding = 'sync';
       homeBgEl.classList.add('zr-home-ready');
+      if (homeBgEl.isConnected) {
+        homeBgEl.classList.add('zr-home-fade');
+      } else {
+        homeBgEl.classList.remove('zr-home-fade');
+      }
     };
     var decodeThenReady = function () {
       if (typeof im.decode === 'function') {
@@ -1144,7 +1162,10 @@
       homeImgReady = false;
       homeLoadedMtime = -1;
       nextHomeRetryAt = Date.now() + 5000;
-      if (homeBgEl) homeBgEl.classList.remove('zr-home-ready');
+      if (homeBgEl) {
+        homeBgEl.classList.remove('zr-home-ready');
+        homeBgEl.classList.remove('zr-home-fade');
+      }
     };
     im.src = '/zr/home-0.webp?v=' + encodeURIComponent(String(mtime));
     if (im.complete && im.naturalWidth > 0) {
@@ -1181,13 +1202,19 @@
     var homeHost = (!document.hidden && !hasBlockingOverlay()) ? findMobileHomeHost() : null;
     if (!homeHost) {
       clearHomeAnchorRaf();
-      if (homeBgEl && homeBgEl.parentNode) {
-        try { homeBgEl.parentNode.removeChild(homeBgEl); } catch (_) {}
+      if (homeBgEl) {
+        homeBgEl.classList.remove('zr-home-fade');
+        if (homeBgEl.parentNode) {
+          try { homeBgEl.parentNode.removeChild(homeBgEl); } catch (_) {}
+        }
       }
       return;
     }
 
     var wasMountedOnHost = !!(homeBgEl.isConnected && homeBgEl.parentNode === homeHost);
+    if (!wasMountedOnHost && homeImgReady) {
+      homeBgEl.classList.remove('zr-home-fade');
+    }
     syncHomeBgAnchor(homeHost);
     if (homeHost === document.body) {
       homeBgEl.classList.add('zr-home-fixed');
@@ -1273,13 +1300,13 @@
     if (!lastState || !lastState.installed || !lastState.pluginEnabled) return false;
     if (hasBlockingOverlay()) return false;
     var hasChat = hasActiveChatView();
-    var onMobileHome = !hasChat && isOnMobileHomeScreen();
+    var targetHomeHost = (!hasChat && lastState.hasHomeAsset) ? findMobileHomeHost() : null;
     var dockAttached = !!(dockEl && dockEl.isConnected && dockEl.style.display !== 'none');
     var homeAttached = !!(homeBgEl && homeBgEl.isConnected);
     var wantDock = !!(lastState.robotEnabled && lastState.hasLiveAsset && hasChat);
-    var wantHome = !!(lastState.hasHomeAsset && onMobileHome);
+    var wantHome = !!targetHomeHost;
     if (wantDock && !dockAttached) return true;
-    if (wantHome && !homeAttached) return true;
+    if (wantHome && (!homeAttached || homeBgEl.parentNode !== targetHomeHost)) return true;
     if (dockAttached && !wantDock) return true;
     if (homeAttached && !wantHome) return true;
     return false;

@@ -16,6 +16,10 @@
   var obsQueued = false;
   var obsFastTimer = 0;
   var obsDebounceTimer = 0;
+  var obsMicroGen = 0;
+  var obsMicroCount = 0;
+  var obsMicroWindowStart = 0;
+  var obsInSync = false;
   var stableViewportW = 0;
   var stableViewportH = 0;
   var lastState = null;
@@ -24,6 +28,10 @@
   // Persistent DOM & image refs (survives React unmounting Chat A -> Home -> Chat B!)
   var homeBgEl = null;
   var homeLoadedMtime = -1;
+  var homeImgReady = false;
+  var homeImgLoadSeq = 0;
+  var nextHomeRetryAt = 0;
+  var homeAnchorRaf = 0;
   var dockEl = null;
   var canvasEl = null;
   var ctx2d = null;
@@ -278,6 +286,13 @@
     document.removeEventListener('keydown', onComposerActivity, true);
   }
 
+  function clearHomeAnchorRaf() {
+    if (homeAnchorRaf) {
+      try { cancelAnimationFrame(homeAnchorRaf); } catch (_) {}
+      homeAnchorRaf = 0;
+    }
+  }
+
   function syncHomeBgAnchor(explicitHost) {
     if (!homeBgEl) return;
     var host = explicitHost || homeBgEl.parentNode;
@@ -298,7 +313,10 @@
       }
     }
     try {
-      homeBgEl.style.setProperty('--zr-home-host-top', hostTop + 'px');
+      var nextVal = hostTop + 'px';
+      if (homeBgEl.style.getPropertyValue('--zr-home-host-top') !== nextVal) {
+        homeBgEl.style.setProperty('--zr-home-host-top', nextVal);
+      }
     } catch (_) {}
   }
 
@@ -334,8 +352,8 @@
     st.id = STYLE_ID;
     st.textContent = [
       '@keyframes zr-soft-in {',
-      '  0% { opacity: 0; transform: scale(0.985); }',
-      '  100% { opacity: 1; transform: scale(1); }',
+      '  0% { opacity: 0; }',
+      '  100% { opacity: 1; }',
       '}',
       '#' + HOME_BG_ID + ' {',
       '  position: absolute;',
@@ -346,7 +364,11 @@
       '  display: block;',
       '  user-select: none;',
       '  -webkit-user-select: none;',
-      '  animation: zr-soft-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;',
+      '  opacity: 0;',
+      '}',
+      '#' + HOME_BG_ID + '.zr-home-ready {',
+      '  opacity: 1;',
+      '  animation: zr-soft-in 120ms ease-out both;',
       '}',
       '#' + HOME_BG_ID + '.zr-home-fixed {',
       '  position: fixed;',
@@ -382,10 +404,10 @@
       '}',
       '#' + DOCK_ID + '.zr-robot-ready {',
       '  opacity: 1;',
-      '  animation: zr-soft-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;',
+      '  animation: zr-soft-in 120ms ease-out both;',
       '}',
       '@media (prefers-reduced-motion: reduce) {',
-      '  #' + HOME_BG_ID + ', #' + DOCK_ID + '.zr-robot-ready { animation: none; }',
+      '  #' + HOME_BG_ID + '.zr-home-ready, #' + DOCK_ID + '.zr-robot-ready { animation: none; }',
       '}',
       '#' + CANVAS_ID + ' {',
       '  position: absolute;',
@@ -1072,22 +1094,7 @@
     return 'idle';
   }
 
-  function syncMobileHomeBg(st) {
-    var homeHost = (
-      st.installed &&
-      st.pluginEnabled &&
-      st.hasHomeAsset &&
-      !document.hidden &&
-      !hasBlockingOverlay()
-    ) ? findMobileHomeHost() : null;
-    if (!homeHost) {
-      if (homeBgEl && homeBgEl.parentNode) {
-        try { homeBgEl.parentNode.removeChild(homeBgEl); } catch (_) {}
-      }
-      return;
-    }
-    ensureStyle();
-    var mtime = Number(st.homeMtime) || 0;
+  function ensureHomeBgAsset(mtime) {
     if (!homeBgEl) {
       homeBgEl = document.createElement('div');
       homeBgEl.id = HOME_BG_ID;
@@ -1099,92 +1106,210 @@
       img.decoding = 'async';
       homeBgEl.appendChild(img);
     }
-    if (mtime !== homeLoadedMtime) {
-      homeLoadedMtime = mtime;
-      var im = homeBgEl.firstChild;
-      if (im) im.src = '/zr/home-0.webp?v=' + encodeURIComponent(String(mtime));
+    var im = homeBgEl.firstChild;
+    if (!im) return;
+    if (mtime === homeLoadedMtime) {
+      if (homeImgReady) {
+        im.decoding = 'sync';
+        homeBgEl.classList.add('zr-home-ready');
+      }
+      return;
     }
-    syncHomeBgAnchor(homeHost);
-    if (homeHost === document.body) {
-      homeBgEl.classList.add('zr-home-fixed');
-      if (!homeBgEl.isConnected || homeBgEl.parentNode !== document.body) {
-        document.body.appendChild(homeBgEl);
+    if (Date.now() < nextHomeRetryAt) return;
+    homeLoadedMtime = mtime;
+    var seq = ++homeImgLoadSeq;
+    homeImgReady = false;
+    homeBgEl.classList.remove('zr-home-ready');
+    im.decoding = 'async';
+
+    var markHomeReady = function () {
+      if (seq !== homeImgLoadSeq || homeImgReady || !homeBgEl || homeBgEl.firstChild !== im) return;
+      nextHomeRetryAt = 0;
+      homeImgReady = true;
+      im.decoding = 'sync';
+      homeBgEl.classList.add('zr-home-ready');
+    };
+    var decodeThenReady = function () {
+      if (typeof im.decode === 'function') {
+        try {
+          im.decode().then(markHomeReady, markHomeReady);
+          return;
+        } catch (_) {}
       }
-    } else {
-      homeBgEl.classList.remove('zr-home-fixed');
-      if (!homeBgEl.isConnected || homeBgEl.parentNode !== homeHost) {
-        homeHost.insertBefore(homeBgEl, homeHost.firstChild);
-      }
+      markHomeReady();
+    };
+    im.onload = decodeThenReady;
+    im.onerror = function () {
+      if (seq !== homeImgLoadSeq) return;
+      homeImgReady = false;
+      homeLoadedMtime = -1;
+      nextHomeRetryAt = Date.now() + 5000;
+      if (homeBgEl) homeBgEl.classList.remove('zr-home-ready');
+    };
+    im.src = '/zr/home-0.webp?v=' + encodeURIComponent(String(mtime));
+    if (im.complete && im.naturalWidth > 0) {
+      decodeThenReady();
     }
   }
 
-  function sync(forceBridge) {
-    if (document.hidden) {
-      stopLoop();
-      clearPoll();
-      return;
-    }
-
-    var st = readState(!!forceBridge);
-    syncMobileHomeBg(st);
-
-    var activeAllowed = !!(st.installed && st.pluginEnabled && st.robotEnabled && st.hasLiveAsset);
-    if (!activeAllowed) {
-      if (dockEl || baseImg) unmountDock();
-      else setStaticWallpaperHidden(false);
-      // Stop polling completely when disabled or uninstalled; visibilitychange/zr-robot-toggle re-checks on demand.
-      clearPoll();
+  function syncMobileHomeBg(st) {
+    var homeAllowed = !!(st.installed && st.pluginEnabled && st.hasHomeAsset);
+    if (!homeAllowed) {
+      clearHomeAnchorRaf();
+      homeImgLoadSeq++;
+      homeImgReady = false;
+      homeLoadedMtime = -1;
+      nextHomeRetryAt = 0;
+      if (homeBgEl) {
+        var oldIm = homeBgEl.firstChild;
+        if (oldIm) {
+          oldIm.onload = null;
+          oldIm.onerror = null;
+          oldIm.src = '';
+        }
+        if (homeBgEl.parentNode) {
+          try { homeBgEl.parentNode.removeChild(homeBgEl); } catch (_) {}
+        }
+        homeBgEl = null;
+      }
       return;
     }
 
     ensureStyle();
-    var mtime = Number(st.assetMtime) || 0;
-    if (mtime !== loadedMtime || !baseImg) {
-      loadAssets(mtime);
-    }
-    if (assetReady) {
-      setStaticWallpaperHidden(true);
-    }
+    ensureHomeBgAsset(Number(st.homeMtime) || 0);
 
-    var ctx = !hasBlockingOverlay() ? findChatContext() : null;
-    if (!ctx) {
-      if (dockEl) {
-        dockEl.classList.remove('zr-robot-ready');
-        dockEl.style.display = 'none';
-        if (dockEl.parentNode) {
-          try { dockEl.parentNode.removeChild(dockEl); } catch (_) {}
-        }
+    var homeHost = (!document.hidden && !hasBlockingOverlay()) ? findMobileHomeHost() : null;
+    if (!homeHost) {
+      clearHomeAnchorRaf();
+      if (homeBgEl && homeBgEl.parentNode) {
+        try { homeBgEl.parentNode.removeChild(homeBgEl); } catch (_) {}
       }
-      setStaticWallpaperHidden(false);
-      stopLoop();
-      clearPoll();
       return;
     }
 
-    setPollCadence(500);
-    ensureDock(ctx, mtime);
+    var wasMountedOnHost = !!(homeBgEl.isConnected && homeBgEl.parentNode === homeHost);
+    syncHomeBgAnchor(homeHost);
+    if (homeHost === document.body) {
+      homeBgEl.classList.add('zr-home-fixed');
+      if (!wasMountedOnHost) {
+        document.body.appendChild(homeBgEl);
+      }
+    } else {
+      homeBgEl.classList.remove('zr-home-fixed');
+      if (!wasMountedOnHost) {
+        homeHost.insertBefore(homeBgEl, homeHost.firstChild);
+      }
+    }
+    if (!wasMountedOnHost && typeof requestAnimationFrame === 'function') {
+      clearHomeAnchorRaf();
+      homeAnchorRaf = requestAnimationFrame(function () {
+        homeAnchorRaf = 0;
+        syncHomeBgAnchor();
+      });
+    }
+  }
 
-    var nextPhase = resolveDesiredPhase(st);
-    if (nextPhase !== currentPhase) {
-      enterPhase(nextPhase);
+  function sync(forceBridge) {
+    if (obsInSync) return;
+    obsInSync = true;
+    try {
+      if (document.hidden) {
+        stopLoop();
+        clearPoll();
+        return;
+      }
+
+      var st = readState(!!forceBridge);
+      syncMobileHomeBg(st);
+
+      var activeAllowed = !!(st.installed && st.pluginEnabled && st.robotEnabled && st.hasLiveAsset);
+      if (!activeAllowed) {
+        if (dockEl || baseImg) unmountDock();
+        else setStaticWallpaperHidden(false);
+        // Stop polling completely when disabled or uninstalled; visibilitychange/zr-robot-toggle re-checks on demand.
+        clearPoll();
+        return;
+      }
+
+      ensureStyle();
+      var mtime = Number(st.assetMtime) || 0;
+      if (mtime !== loadedMtime || !baseImg) {
+        loadAssets(mtime);
+      }
+      if (assetReady) {
+        setStaticWallpaperHidden(true);
+      }
+
+      var ctx = !hasBlockingOverlay() ? findChatContext() : null;
+      if (!ctx) {
+        if (dockEl) {
+          dockEl.classList.remove('zr-robot-ready');
+          dockEl.style.display = 'none';
+          if (dockEl.parentNode) {
+            try { dockEl.parentNode.removeChild(dockEl); } catch (_) {}
+          }
+        }
+        if (!assetReady) {
+          setStaticWallpaperHidden(false);
+        }
+        stopLoop();
+        clearPoll();
+        return;
+      }
+
+      setPollCadence(500);
+      ensureDock(ctx, mtime);
+
+      var nextPhase = resolveDesiredPhase(st);
+      if (nextPhase !== currentPhase) {
+        enterPhase(nextPhase);
+      }
+    } finally {
+      obsInSync = false;
     }
   }
 
   function isRouteTransitionNeeded() {
     if (!lastState || !lastState.installed || !lastState.pluginEnabled) return false;
     if (hasBlockingOverlay()) return false;
-    if (!lastState.robotEnabled && !isOnMobileHomeScreen()) return false;
+    var hasChat = hasActiveChatView();
+    var onMobileHome = !hasChat && isOnMobileHomeScreen();
     var dockAttached = !!(dockEl && dockEl.isConnected && dockEl.style.display !== 'none');
     var homeAttached = !!(homeBgEl && homeBgEl.isConnected);
-    if (!dockAttached && !homeAttached) return true;
+    var wantDock = !!(lastState.robotEnabled && lastState.hasLiveAsset && hasChat);
+    var wantHome = !!(lastState.hasHomeAsset && onMobileHome);
+    if (wantDock && !dockAttached) return true;
+    if (wantHome && !homeAttached) return true;
+    if (dockAttached && !wantDock) return true;
+    if (homeAttached && !wantHome) return true;
     return false;
   }
 
   function scheduleSyncFromDom() {
-    if (document.hidden) return;
+    if (document.hidden || obsInSync) return;
     if (isRouteTransitionNeeded()) {
       if (obsQueued || obsFastTimer) return;
-      obsQueued = true;
+      if (obsDebounceTimer) {
+        clearTimeout(obsDebounceTimer);
+        obsDebounceTimer = 0;
+      }
+      var now = Date.now();
+      if (now - obsMicroWindowStart > 120) {
+        obsMicroWindowStart = now;
+        obsMicroCount = 0;
+      }
+      if (obsMicroCount < 4 && typeof Promise === 'function') {
+        obsMicroCount++;
+        obsQueued = true;
+        var gen = obsMicroGen;
+        Promise.resolve().then(function () {
+          if (gen !== obsMicroGen) return;
+          obsQueued = false;
+          if (document.hidden) return;
+          sync(false);
+        });
+        return;
+      }
       obsFastTimer = setTimeout(function () {
         obsFastTimer = 0;
         obsQueued = false;
@@ -1200,6 +1325,10 @@
   }
 
   function stopDomObserver() {
+    obsMicroGen++;
+    obsMicroCount = 0;
+    obsMicroWindowStart = 0;
+    clearHomeAnchorRaf();
     if (domObserver) {
       domObserver.disconnect();
       domObserver = null;
@@ -1227,7 +1356,18 @@
         if (m.type === 'attributes') {
           var mt = m.target;
           if (mt && mt.nodeType === 1 && mt.id !== DOCK_ID && mt.id !== HOME_BG_ID) {
-            if (mt.id === 'zr-application-screen' || (mt.getAttribute && (mt.getAttribute('role') === 'dialog' || mt.getAttribute('role') === 'alertdialog'))) {
+            var testId = mt.getAttribute ? mt.getAttribute('data-testid') : '';
+            if (
+              mt.id === 'zr-application-screen' ||
+              testId === 'conversation-view' ||
+              testId === 'mobile-back-stack-header' ||
+              (mt.getAttribute && (
+                mt.getAttribute('role') === 'dialog' ||
+                mt.getAttribute('role') === 'alertdialog' ||
+                mt.getAttribute('data-plugin-theme-wallpaper') !== null ||
+                mt.getAttribute('data-media-drop-scope') !== null
+              ))
+            ) {
               scheduleSyncFromDom();
               return;
             }
